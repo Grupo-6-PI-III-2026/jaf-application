@@ -18,7 +18,7 @@ public class DatabaseSeeder implements ApplicationRunner {
     private static final Logger LOGGER = LoggerFactory.getLogger(DatabaseSeeder.class);
     
     // CORREÇÃO DE SEGURANÇA A02: Senha padrão já está em hash BCrypt
-    // Hash BCrypt da senha "senha123" (todos os usuários criados no seed usam esta senha)
+    // Hash BCrypt da senha "Admin@123" (todos os usuários criados no seed usam esta senha)
     // Recomendação: Em produção, cada usuário deve ter senha única ou ser forçado a trocar no primeiro login
     private static final String SENHA_PADRAO_HASH = "$2a$10$yPsrDB3hR4NRGdCKaTxrz.CNjwgz2LjEZnUMw9ttY00GHSDfhLcdW";
 
@@ -34,9 +34,20 @@ public class DatabaseSeeder implements ApplicationRunner {
         seedFuncionarios();
         seedObras();
         seedAlocacoes();
-        normalizarDadosBase();
         seedGastos();
+        seedPagamentosLegados();
         registrarResumoSeed();
+    }
+
+    private void seedPagamentosLegados() {
+        // A carga de demonstração roda depois do Flyway: não deixar gastos pagos sem histórico.
+        jdbcTemplate.update("""
+                INSERT INTO pagamento_reembolso (gasto_id, valor, data_pagamento, observacao)
+                SELECT g.id, g.valor, COALESCE(g.dt_gasto, CURRENT_DATE), 'Quitação legada da carga de demonstração.'
+                FROM gasto g
+                WHERE g.metodo_pagamento = 'REEMBOLSO' AND g.reembolso_concluido = TRUE AND g.valor > 0
+                    AND NOT EXISTS (SELECT 1 FROM pagamento_reembolso p WHERE p.gasto_id = g.id)
+                """);
     }
 
     private void seedFuncionarios() {
@@ -54,8 +65,8 @@ public class DatabaseSeeder implements ApplicationRunner {
 
     private void inserirFuncionario(String nome, String email, String cargo) {
         jdbcTemplate.update("""
-                INSERT INTO funcionario (nome, email, senha, cargo_global)
-                SELECT ?, ?, ?, ?
+                INSERT INTO funcionario (nome, email, senha, cargo_global, created_at)
+                SELECT ?, ?, ?, ?, CURRENT_DATE
                 WHERE NOT EXISTS (SELECT 1 FROM funcionario WHERE email = ?)
                 """, nome, email, SENHA_PADRAO_HASH, cargo, email);
     }
@@ -97,8 +108,8 @@ public class DatabaseSeeder implements ApplicationRunner {
 
     private void inserirAlocacao(String funcionarioEmail, String obraTitulo, String cargo) {
         jdbcTemplate.update("""
-                INSERT INTO alocacao_obra (funcionario_id, obra_id, cargo)
-                SELECT funcionario.id, obra.id, ?
+                INSERT INTO alocacao_obra (funcionario_id, obra_id, cargo, dt_inicio)
+                SELECT funcionario.id, obra.id, ?, CURRENT_DATE
                 FROM funcionario, obra
                 WHERE funcionario.email = ?
                   AND obra.titulo = ?
@@ -109,29 +120,6 @@ public class DatabaseSeeder implements ApplicationRunner {
                       AND alocacao.obra_id = obra.id
                   )
                 """, cargo, funcionarioEmail, obraTitulo);
-    }
-
-    private void normalizarDadosBase() {
-        jdbcTemplate.update("UPDATE obra SET orcamento = '65000' WHERE titulo = 'Obra Alphaville'");
-        jdbcTemplate.update("UPDATE obra SET orcamento = '25000' WHERE titulo = 'Obra Osasco'");
-        jdbcTemplate.update("UPDATE obra SET orcamento = '120000' WHERE titulo = 'Residencial Morumbi'");
-        jdbcTemplate.update("UPDATE obra SET orcamento = '85000' WHERE titulo = 'Comercial Pinheiros'");
-        jdbcTemplate.update("UPDATE obra SET orcamento = '200000' WHERE titulo = 'Galeria Shopping'");
-        jdbcTemplate.update("UPDATE gasto SET etapa = 'ETAPA 1' WHERE etapa IN ('Pintura', 'Estrutura', 'Fundação')");
-        jdbcTemplate.update("UPDATE gasto SET etapa = 'ETAPA 2' WHERE etapa IN ('Instalações', 'Acabamento')");
-        jdbcTemplate.update("UPDATE gasto SET categoria = 'Alvenaria' WHERE categoria IN ('Cimento', 'Silicone')");
-        jdbcTemplate.update("UPDATE gasto SET categoria = 'Equipamentos' WHERE categoria IN ('Eletrica', 'Hidraulica')");
-        jdbcTemplate.update("UPDATE gasto SET categoria = 'Pintura' WHERE categoria = 'Ceramica'");
-        jdbcTemplate.update("UPDATE funcionario SET cargo_global = 'RESPONSAVEL_ADMINISTRATIVO' WHERE cargo_global IN ('GESTOR_OBRA', 'MESTRE_DE_OBRAS', 'OPERADOR_LANCAMENTO')");
-        jdbcTemplate.update("UPDATE funcionario SET cargo_global = 'ENGENHEIRO' WHERE cargo_global IN ('ARQUITETO', 'PEDREIRO')");
-        jdbcTemplate.update("UPDATE funcionario SET cargo_global = 'RESPONSAVEL_ADMINISTRATIVO' WHERE email = 'rafael.pereira@jaf.com'");
-        jdbcTemplate.update("UPDATE funcionario SET cargo_global = 'RESPONSAVEL_ADMINISTRATIVO' WHERE email = 'marina.costa@jaf.com'");
-        jdbcTemplate.update("UPDATE funcionario SET cargo_global = 'RESPONSAVEL_ADMINISTRATIVO' WHERE email = 'roberto.almeida@jaf.com'");
-        jdbcTemplate.update("UPDATE funcionario SET cargo_global = 'ENGENHEIRO' WHERE email = 'gabriel.junior@jaf.com'");
-        jdbcTemplate.update("UPDATE funcionario SET cargo_global = 'ENGENHEIRO' WHERE email = 'carlos.silva@jaf.com'");
-        jdbcTemplate.update("UPDATE funcionario SET cargo_global = 'ENGENHEIRO' WHERE email = 'pedro.santos@jaf.com'");
-        jdbcTemplate.update("UPDATE funcionario SET cargo_global = 'ENGENHEIRO' WHERE email = 'lucia.ferreira@jaf.com'");
-        jdbcTemplate.update("UPDATE gasto SET reembolso_concluido = NULL WHERE metodo_pagamento <> 'REEMBOLSO' AND reembolso_concluido = false");
     }
 
     private void seedGastos() {

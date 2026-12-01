@@ -9,6 +9,7 @@ import com.jaf.application.service.GastoService;
 import com.jaf.application.service.ObraService;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -45,6 +46,19 @@ public class ObraController {
         return ResponseEntity.ok(obraService.listarPorUsuario(authentication.getName()));
     }
 
+    @GetMapping("/paginado")
+    @PreAuthorize("hasAuthority('VISUALIZAR_OBRA')")
+    public ResponseEntity<Page<Obra>> listarPaginado(
+            Authentication authentication,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "titulo") String sortBy,
+            @RequestParam(defaultValue = "asc") String sortDir,
+            @RequestParam(required = false) String status) {
+        return ResponseEntity.ok(obraService.listarPaginadoPorUsuario(
+                authentication.getName(), page, size, sortBy, sortDir, status));
+    }
+
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('VISUALIZAR_OBRA')")
     public ResponseEntity<Obra> buscarPorId(@PathVariable Long id, Authentication authentication) {
@@ -60,19 +74,22 @@ public class ObraController {
 
     @GetMapping("/{id}/alocacoes")
     @PreAuthorize("hasAuthority('VISUALIZAR_ALOCACOES')")
-    public ResponseEntity<List<AlocacaoObra>> listarAlocacoesDaObra(@PathVariable Long id) {
+    public ResponseEntity<List<AlocacaoObra>> listarAlocacoesDaObra(@PathVariable Long id, Authentication authentication) {
+        obraService.buscarPorIdComEscopo(id, authentication.getName());
         return ResponseEntity.ok(alocacaoObraService.listarPorObra(id));
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('EDITAR_OBRA')")
-    public ResponseEntity<Obra> atualizar(@PathVariable Long id, @Valid @RequestBody ObraDto dto) {
+    public ResponseEntity<Obra> atualizar(@PathVariable Long id, @Valid @RequestBody ObraDto dto, Authentication authentication) {
+        obraService.buscarPorIdComEscopo(id, authentication.getName());
         return ResponseEntity.ok(obraService.atualizar(id, dto));
     }
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAuthority('DELETAR_OBRA')")
-    public ResponseEntity<Void> deletar(@PathVariable Long id) {
+    public ResponseEntity<Void> deletar(@PathVariable Long id, Authentication authentication) {
+        obraService.buscarPorIdComEscopo(id, authentication.getName());
         obraService.deletar(id);
         return ResponseEntity.noContent().build();
     }

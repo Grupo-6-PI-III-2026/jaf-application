@@ -5,6 +5,8 @@ import {
   UserPlus,
   HardHat,
   Shield,
+  X,
+  type LucideIcon,
 } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import styles from "./Sidebar.module.css";
@@ -12,7 +14,15 @@ import { useUser } from "../../../Context/useUser";
 import { CargoLabel, DEFAULT_AVATAR_URL } from "../../../Types/user";
 import { authService } from "../../../Service/Auth/Login/authService";
 
-const menuSections = [
+interface MenuItem {
+  icon: LucideIcon;
+  label: string;
+  path: string;
+  permissao?: string;
+  adminOnly?: boolean;
+}
+
+const menuSections: { title: string; items: MenuItem[] }[] = [
   {
     title: "Operação",
     items: [
@@ -25,25 +35,36 @@ const menuSections = [
     items: [
       { icon: HardHat, label: "Nova Obra", path: "/obras/criar", permissao: "CRIAR_OBRA" },
       { icon: UserPlus, label: "Novo Usuário", path: "/funcionarios/novo", permissao: "CRIAR_FUNCIONARIO" },
-      { icon: Shield, label: "Perfis de Acesso", path: "/permissoes", permissao: "EDITAR_FUNCIONARIO" },
+      { icon: Shield, label: "Perfis de Acesso", path: "/permissoes", adminOnly: true },
     ],
   },
 ];
 
-export function Sidebar() {
+interface SidebarProps {
+  recolhivel?: boolean;
+  aberta?: boolean;
+  onNavegar?: () => void;
+}
+
+export function Sidebar({ recolhivel = false, aberta = false, onNavegar }: SidebarProps) {
   const { user } = useUser();
   const avatarUrl = user?.fotoUrl || DEFAULT_AVATAR_URL;
-  const userName = user?.nome ?? "Usuario";
-  const userCargo = user ? CargoLabel[user.cargo] : "Sem cargo";
   const visibleMenuSections = menuSections
     .map((section) => ({
       ...section,
-      items: section.items.filter((item) => !item.permissao || authService.hasAuthority(item.permissao)),
+      items: section.items.filter((item) =>
+        (!item.adminOnly || authService.isAdmin()) &&
+        (!item.permissao || authService.hasAuthority(item.permissao))),
     }))
     .filter((section) => section.items.length > 0);
 
   return (
-    <div className={styles.sidebar}>
+    <aside
+      id="menu-principal"
+      aria-label="Menu principal"
+      className={`${styles.sidebar} ${recolhivel ? styles.recolhivel : ""} ${aberta ? styles.aberta : ""}`}
+      inert={recolhivel && !aberta}
+    >
       {/* Logo e nome da empresa */}
       <div className={styles.margin}>
         <div className={styles.container}>
@@ -54,6 +75,11 @@ export function Sidebar() {
             <h1>JAF CONSTRUTORA</h1>
             <p> Gestão de gastos</p>
           </div>
+          {recolhivel && (
+            <button type="button" className={styles.botaoFechar} onClick={onNavegar} aria-label="Fechar menu">
+              <X size={20} />
+            </button>
+          )}
         </div>
       </div>
       {/* Menu de navegação */}
@@ -63,7 +89,7 @@ export function Sidebar() {
             <span className={styles.navSectionTitle}>{section.title}</span>
             {section.items.map((item) => (
               <div key={item.label} className={styles.menuItem}>
-                <NavLink to={item.path}>
+                <NavLink to={item.path} onClick={onNavegar}>
                   <item.icon />
                   <span>{item.label}</span>
                 </NavLink>
@@ -72,23 +98,26 @@ export function Sidebar() {
           </div>
         ))}
       </div>
-      <div className={styles.perfil}>
-        <div className={styles.circuloPerfil}>
-          <img src={avatarUrl} alt={userName} />
+      {user && (
+        <div className={styles.perfil}>
+          <div className={styles.circuloPerfil}>
+            <img src={avatarUrl} alt={user.nome} />
+          </div>
+          <div className={styles.nomePerfil}>
+            <h1>{user.nome}</h1>
+            <p>{CargoLabel[user.cargo] ?? user.cargo}</p>
+          </div>
+          <NavLink
+            className={styles.notificationBtn}
+            to="/perfil"
+            onClick={onNavegar}
+            title="Perfil"
+            aria-label="Ir para perfil"
+          >
+            <Settings />
+          </NavLink>
         </div>
-        <div className={styles.nomePerfil}>
-          <h1>{userName}</h1>
-          <p>{userCargo}</p>
-        </div>
-        <NavLink
-          className={styles.notificationBtn}
-          to="/perfil"
-          title="Perfil"
-          aria-label="Ir para perfil"
-        >
-          <Settings />
-        </NavLink>
-      </div>
-    </div>
+      )}
+    </aside>
   );
 }

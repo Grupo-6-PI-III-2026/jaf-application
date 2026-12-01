@@ -13,7 +13,16 @@ import { obraService, type Obra } from "../../Service/Obras/obraService";
 import { alocacaoService, type AlocacaoObra } from "../../Service/Alocacoes/alocacaoService";
 import { funcionarioService } from "../../Service/Funcionarios/funcionarioService";
 import type { FuncionarioPermissoes } from "../../Types/permissoes";
+import PeriodoFiltro from "../../Components/PeriodoFiltro/PeriodoFiltro";
+import {
+  dataNoPeriodo,
+  periodoFiltroInicial,
+  resolverPeriodo,
+  type PeriodoFiltroValue,
+} from "../../Components/PeriodoFiltro/periodUtils";
 import { toast } from "sonner";
+import { Responsive } from "../../Components/Responsive/Responsive";
+import { authService } from "../../Service/Auth/Login/authService";
 
 const IMAGEM_PLACEHOLDER =
   "https://s2.glbimg.com/YgImWrcpJX6FAHRJOlZtEnTaHYc=/e.glbimg.com/og/ed/f/original/2020/12/23/apartamento-sao-paulo-260-m2-atemporal3.jpg";
@@ -21,7 +30,7 @@ const IMAGEM_PLACEHOLDER =
 const ITENS_POR_PAGINA = 8;
 
 const formatarData = (data: string) =>
-  new Date(data).toLocaleDateString("pt-BR");
+  new Date(`${data}T00:00:00`).toLocaleDateString("pt-BR");
 
 const getIniciais = (nome: string) => {
   const palavras = nome.split(" ");
@@ -65,6 +74,7 @@ export default function AlocacaoFuncionario() {
   const [paginaAtual, setPaginaAtual] = useState(1);
   const [busca, setBusca] = useState("");
   const [cargoFiltro, setCargoFiltro] = useState("TODOS");
+  const [periodo, setPeriodo] = useState<PeriodoFiltroValue>(periodoFiltroInicial);
   const [modalAberto, setModalAberto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [funcionarios, setFuncionarios] = useState<FuncionarioPermissoes[]>([]);
@@ -74,11 +84,13 @@ export default function AlocacaoFuncionario() {
   const [carregando, setCarregando] = useState(true);
 
   const { id } = useParams<{ id: string }>();
+  const podeCriar = authService.hasAuthority("CRIAR_ALOCACAO");
 
   useEffect(() => {
     const carregarDados = async () => {
       if (!id) {
         toast.error("ID da obra não fornecido");
+        setCarregando(false);
         return;
       }
       try {
@@ -86,7 +98,7 @@ export default function AlocacaoFuncionario() {
         const [obraData, alocacoesData, funcionariosData] = await Promise.all([
           obraService.buscarPorId(parseInt(id)),
           alocacaoService.listarPorObra(parseInt(id)),
-          funcionarioService.listar(),
+          podeCriar && authService.hasAuthority("VISUALIZAR_FUNCIONARIOS") ? funcionarioService.listar() : Promise.resolve([]),
         ]);
         setObra(obraData);
         setAlocacoes(alocacoesData);
@@ -104,23 +116,26 @@ export default function AlocacaoFuncionario() {
       }
     };
     carregarDados();
-  }, [id]);
+  }, [id, podeCriar]);
 
   useEffect(() => {
     setPaginaAtual(1);
-  }, [busca, cargoFiltro]);
+  }, [busca, cargoFiltro, periodo]);
 
   const funcionariosDisponiveis = funcionarios.filter(
     (funcionario) => !alocacoes.some((alocacao) => alocacao.funcionario.id === funcionario.id),
   );
 
   function abrirModalAlocacao() {
+    if (!podeCriar) return;
     setNovaAlocacao((valorAtual) => ({
       ...valorAtual,
       funcionarioId: valorAtual.funcionarioId || String(funcionariosDisponiveis[0]?.id ?? ""),
     }));
     setModalAberto(true);
   }
+
+  const intervalo = resolverPeriodo(periodo);
 
   const alocacoesFiltradas = alocacoes.filter((alocacao) => {
     const termo = busca.trim().toLowerCase();
@@ -132,7 +147,8 @@ export default function AlocacaoFuncionario() {
     ].some((campo) => campo.toLowerCase().includes(termo));
 
     const correspondeCargo = cargoFiltro === "TODOS" || alocacao.cargo === cargoFiltro;
-    return correspondeBusca && correspondeCargo;
+    const correspondePeriodo = dataNoPeriodo(alocacao.dtInicio, intervalo);
+    return correspondeBusca && correspondeCargo && correspondePeriodo;
   });
 
   const totalPaginas = Math.ceil(alocacoesFiltradas.length / ITENS_POR_PAGINA);
@@ -140,6 +156,9 @@ export default function AlocacaoFuncionario() {
     (paginaAtual - 1) * ITENS_POR_PAGINA,
     paginaAtual * ITENS_POR_PAGINA
   );
+  const mensagemSemAlocacoes = busca || cargoFiltro !== "TODOS"
+    ? "Nenhum funcionário encontrado para os filtros."
+    : "Nenhum funcionário alocado nesta obra.";
 
   async function carregarAlocacoes() {
     if (!id) return;
@@ -255,10 +274,10 @@ export default function AlocacaoFuncionario() {
       <div className={styles.cabecalho}>
         <div />
         <div className={styles.cabecalhoAcoes}>
-          <button className={styles.botaoAdicionarGasto} onClick={abrirModalAlocacao}>
+          {podeCriar && <button className={styles.botaoAdicionarGasto} onClick={abrirModalAlocacao}>
             <UserCheck size={16} />
             Alocar colaborador
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -328,11 +347,42 @@ export default function AlocacaoFuncionario() {
                 <option key={cargo.value} value={cargo.value}>{cargo.label}</option>
               ))}
             </select>
+            <PeriodoFiltro value={periodo} onChange={setPeriodo} />
           </div>
         </div>
 
         {/* Tabela */}
         <div className={styles.tabelaWrapper}>
+          <Responsive max="sm">
+            <ul className={styles.listaCards}>
+              {alocacoesExibidas.length > 0 ? (
+                alocacoesExibidas.map((alocacao, indice) => (
+                  <li key={alocacao.id} className={styles.itemCard}>
+                    <div className={styles.celulaFuncionario}>
+                      <div className={styles.avatarPequeno} style={{ backgroundColor: cores[indice % cores.length] }}>
+                        {getIniciais(alocacao.funcionario.nome)}
+                      </div>
+                      {alocacao.funcionario.nome}
+                    </div>
+                    <dl className={styles.itemCardDetalhes}>
+                      <div>
+                        <dt>Perfil no sistema</dt>
+                        <dd>{cargoLabel(alocacao.funcionario.cargoGlobal)}</dd>
+                      </div>
+                      <div>
+                        <dt>Função na obra</dt>
+                        <dd>{cargoLabel(alocacao.cargo)}</dd>
+                      </div>
+                    </dl>
+                  </li>
+                ))
+              ) : (
+                <li className={styles.itemCardVazio}>{mensagemSemAlocacoes}</li>
+              )}
+            </ul>
+          </Responsive>
+
+          <Responsive min="md">
           <table className={styles.tabela}>
             <thead>
               <tr>
@@ -368,12 +418,13 @@ export default function AlocacaoFuncionario() {
                     colSpan={3}
                     style={{ textAlign: "center", padding: "2rem" }}
                   >
-                    {busca || cargoFiltro !== "TODOS" ? "Nenhum funcionário encontrado para os filtros." : "Nenhum funcionário alocado nesta obra."}
+                    {mensagemSemAlocacoes}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
+          </Responsive>
 
           {/* Paginação */}
           <div className={styles.paginacao}>

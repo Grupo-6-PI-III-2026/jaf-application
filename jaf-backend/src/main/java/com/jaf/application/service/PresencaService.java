@@ -4,6 +4,7 @@ import com.jaf.application.dto.PresencaDto;
 import com.jaf.application.dto.PresencaListarDto;
 import com.jaf.application.dto.PresencaResponseDto;
 import com.jaf.application.enums.Cargo;
+import com.jaf.application.exceptions.BadRequest;
 import com.jaf.application.exceptions.Conflict;
 import com.jaf.application.exceptions.NotFoundException;
 import com.jaf.application.model.AlocacaoObra;
@@ -15,8 +16,8 @@ import com.jaf.application.repository.PresencaRepository;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
-import java.time.LocalTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -26,19 +27,24 @@ public class PresencaService {
     private final FuncionarioRepository funcionarioRepository;
     private final ObraRepository obraRepository;
     private final AlocacaoObraRepository alocacaoObraRepository;
+    private final AcessoObraService acesso;
 
     public PresencaService(
             PresencaRepository presencaRepository,
             FuncionarioRepository funcionarioRepository,
             ObraRepository obraRepository,
-            AlocacaoObraRepository alocacaoObraRepository) {
+            AlocacaoObraRepository alocacaoObraRepository,
+            AcessoObraService acesso) {
         this.presencaRepository = presencaRepository;
         this.funcionarioRepository = funcionarioRepository;
         this.obraRepository = obraRepository;
         this.alocacaoObraRepository = alocacaoObraRepository;
+        this.acesso = acesso;
     }
 
     public PresencaResponseDto criar(PresencaDto dto) {
+        acesso.exigirObra(dto.getObraId());
+        validarManual(dto);
         var funcionario = funcionarioRepository.findById(dto.getFuncionarioId())
                 .orElseThrow(() -> new NotFoundException("Funcionario não encontrado."));
         
@@ -72,13 +78,19 @@ public class PresencaService {
     }
 
     public List<PresencaListarDto> listarPorObraEData(Long obraId, LocalDate data) {
+        acesso.exigirObra(obraId);
+        if (!obraRepository.existsById(obraId)) throw new NotFoundException("Obra não encontrada.");
+        if (data == null) throw new BadRequest("Informe uma data válida.");
         // Buscar todas as alocações da obra
         List<AlocacaoObra> alocacoes = alocacaoObraRepository.findByObraId(obraId);
         
         // Buscar presenças já registradas para esta data
         List<Presenca> presencasExistentes = presencaRepository.findByObraIdAndData(obraId, data);
         
-        return alocacoes.stream().map(alocacao -> {
+        return alocacoes.stream()
+            .filter(a -> alocadoNaData(a, data))
+            .collect(Collectors.toMap(a -> a.getFuncionario().getId(), a -> a, (a, b) -> a))
+            .values().stream().map(alocacao -> {
             PresencaListarDto dto = new PresencaListarDto();
             
             // Buscar presença existente para este funcionário nesta data
@@ -105,15 +117,63 @@ public class PresencaService {
         }).collect(Collectors.toList());
     }
 
+    /**
+     * Lista registros de presença existentes no intervalo (visão agregada semanal/período).
+     * Diferente do dia único, não expande alocados sem registro.
+     */
+    public List<PresencaListarDto> listarPorObraEPeriodo(Long obraId, LocalDate from, LocalDate to) {
+        acesso.exigirObra(obraId);
+        if (!obraRepository.existsById(obraId)) {
+            throw new NotFoundException("Obra não encontrada.");
+        }
+        if (from == null || to == null) {
+            throw new BadRequest("Informe as datas inicial e final do período.");
+        }
+        if (to.isBefore(from)) {
+            throw new BadRequest("A data final deve ser maior ou igual à data inicial.");
+        }
+
+        Map<Long, Cargo> cargoPorFuncionario = alocacaoObraRepository.findByObraId(obraId).stream()
+                .collect(Collectors.toMap(
+                        a -> a.getFuncionario().getId(),
+                        AlocacaoObra::getCargo,
+                        (primeiro, ignorado) -> primeiro
+                ));
+
+        return presencaRepository.findByObraIdAndDataBetween(obraId, from, to).stream()
+                .sorted((a, b) -> {
+                    int porData = b.getData().compareTo(a.getData());
+                    if (porData != 0) return porData;
+                    return a.getFuncionario().getNome().compareToIgnoreCase(b.getFuncionario().getNome());
+                })
+                .map(presenca -> {
+                    PresencaListarDto dto = new PresencaListarDto();
+                    dto.setId(presenca.getId());
+                    dto.setFuncionarioId(presenca.getFuncionario().getId());
+                    dto.setFuncionarioNome(presenca.getFuncionario().getNome());
+                    Cargo cargo = cargoPorFuncionario.get(presenca.getFuncionario().getId());
+                    dto.setFuncionarioCargo(cargo != null ? cargo.name() : "");
+                    dto.setData(presenca.getData());
+                    dto.setPresente(presenca.getPresente());
+                    dto.setDesabilitado(false);
+                    return dto;
+                })
+                .collect(Collectors.toList());
+    }
+
     public PresencaResponseDto buscarPorId(Long id) {
         Presenca presenca = presencaRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Presença não encontrada."));
+        acesso.exigirObra(presenca.getObra().getId());
         return converterParaResponseDto(presenca);
     }
 
     public PresencaResponseDto atualizar(Long id, PresencaDto dto) {
         Presenca existente = presencaRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Presença não encontrada."));
+        acesso.exigirObra(existente.getObra().getId());
+        acesso.exigirObra(dto.getObraId());
+        validarManual(dto);
 
         var funcionario = funcionarioRepository.findById(dto.getFuncionarioId())
                 .orElseThrow(() -> new NotFoundException("Funcionario não encontrado."));
@@ -141,18 +201,40 @@ public class PresencaService {
     }
 
     public void deletar(Long id) {
-        if (!presencaRepository.existsById(id)) {
-            throw new NotFoundException("Presença não encontrada.");
-        }
+        Presenca existente = presencaRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Presença não encontrada."));
+        acesso.exigirObra(existente.getObra().getId());
         presencaRepository.deleteById(id);
     }
 
     public void alternarPresenca(Long id) {
         Presenca presenca = presencaRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Presença não encontrada."));
-        
+        acesso.exigirObra(presenca.getObra().getId());
+        if (presenca.getData().isAfter(LocalDate.now())) throw new BadRequest("Não é possível registrar presença futura.");
         presenca.setPresente(!presenca.getPresente());
+        if (!presenca.getPresente()) {
+            presenca.setHorarioEntrada(null);
+            presenca.setHorarioSaida(null);
+        }
         presencaRepository.save(presenca);
+    }
+
+    private boolean alocadoNaData(AlocacaoObra alocacao, LocalDate data) {
+        return (alocacao.getDtInicio() == null || !data.isBefore(alocacao.getDtInicio()))
+                && (alocacao.getDtFim() == null || !data.isAfter(alocacao.getDtFim()));
+    }
+
+    private void validarManual(PresencaDto dto) {
+        if (dto.getData() == null || dto.getData().isAfter(LocalDate.now()))
+            throw new BadRequest("Presença exige data não futura.");
+        if (alocacaoObraRepository.findByFuncionarioIdAndObraId(dto.getFuncionarioId(), dto.getObraId())
+                .stream().noneMatch(a -> alocadoNaData(a, dto.getData())))
+            throw new Conflict("Funcionário não está alocado na obra na data informada.");
+        if (Boolean.FALSE.equals(dto.getPresente()) && (dto.getHorarioEntrada() != null || dto.getHorarioSaida() != null))
+            throw new BadRequest("Ausência não pode ter horários.");
+        if (dto.getHorarioSaida() != null && (dto.getHorarioEntrada() == null || !dto.getHorarioSaida().isAfter(dto.getHorarioEntrada())))
+            throw new BadRequest("Saída deve ser posterior à entrada.");
     }
 
     private PresencaResponseDto converterParaResponseDto(Presenca presenca) {
