@@ -12,20 +12,39 @@ import java.util.Set;
 public final class GastoFiltro {
     private GastoFiltro() {}
 
-    /** Busca livre (sem diferenciar maiúsculas) em descrição, categoria, método, etapa e nome de quem lançou. */
+    private static final String COM_ACENTO = "áàâãäéèêëíìîïóòôõöúùûüçñ";
+    private static final String SEM_ACENTO = "aaaaaeeeeiiiiooooouuuucn";
+
+    /** Minúsculas e sem acentos, para a busca ignorar "é" x "e". */
+    static String semAcento(String texto) {
+        String minusculo = texto.toLowerCase(java.util.Locale.ROOT);
+        StringBuilder sb = new StringBuilder(minusculo.length());
+        for (char c : minusculo.toCharArray()) {
+            int i = COM_ACENTO.indexOf(c);
+            sb.append(i >= 0 ? SEM_ACENTO.charAt(i) : c);
+        }
+        return sb.toString();
+    }
+
+    private static jakarta.persistence.criteria.Expression<String> normalizado(
+            jakarta.persistence.criteria.CriteriaBuilder cb, jakarta.persistence.criteria.Expression<String> campo) {
+        return cb.function("translate", String.class, cb.lower(campo), cb.literal(COM_ACENTO), cb.literal(SEM_ACENTO));
+    }
+
+    /** Busca livre (sem diferenciar maiúsculas nem acentos) em descrição, categoria, método, etapa e nome de quem lançou. */
     public static Specification<Gasto> busca(String termo) {
         return (root, query, cb) -> {
             if (termo == null || termo.isBlank()) return cb.conjunction();
-            String escapado = termo.trim().toLowerCase(java.util.Locale.ROOT)
+            String escapado = semAcento(termo.trim())
                     .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
             String padrao = "%" + escapado + "%";
             var funcionario = root.join("funcionario", jakarta.persistence.criteria.JoinType.LEFT);
             return cb.or(
-                    cb.like(cb.lower(root.<String>get("descricao")), padrao, '\\'),
-                    cb.like(cb.lower(root.<String>get("categoria")), padrao, '\\'),
-                    cb.like(cb.lower(root.<String>get("metodoPagamento")), padrao, '\\'),
-                    cb.like(cb.lower(root.<String>get("etapa")), padrao, '\\'),
-                    cb.like(cb.lower(funcionario.<String>get("nome")), padrao, '\\'));
+                    cb.like(normalizado(cb, root.<String>get("descricao")), padrao, '\\'),
+                    cb.like(normalizado(cb, root.<String>get("categoria")), padrao, '\\'),
+                    cb.like(normalizado(cb, root.<String>get("metodoPagamento")), padrao, '\\'),
+                    cb.like(normalizado(cb, root.<String>get("etapa")), padrao, '\\'),
+                    cb.like(normalizado(cb, funcionario.<String>get("nome")), padrao, '\\'));
         };
     }
     public static Specification<Gasto> criar(Set<Long> obrasPermitidas, Long obraId, Long funcionarioId,

@@ -45,7 +45,10 @@ public class AlocacaoObraController {
                                                                @RequestParam(required = false) Long funcionarioId,
                                                                Authentication authentication) {
         if (obraId != null) {
-            return ResponseEntity.ok(alocacaoObraService.listarPorObra(obraId).stream().map(a -> AlocacaoResponse.de(a, isAdmin(authentication))).toList());
+            // Com os dois parâmetros, o funcionário também restringe o resultado (antes era ignorado).
+            return ResponseEntity.ok(alocacaoObraService.listarPorObra(obraId).stream()
+                    .filter(a -> funcionarioId == null || funcionarioId.equals(a.getFuncionario().getId()))
+                    .map(a -> AlocacaoResponse.de(a, isAdmin(authentication))).toList());
         }
         if (funcionarioId != null) {
             return ResponseEntity.ok(alocacaoObraService.listarPorFuncionario(funcionarioId).stream().map(a -> AlocacaoResponse.de(a, isAdmin(authentication))).toList());
