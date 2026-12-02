@@ -13,3 +13,6 @@ terraform.tfvars
 .terraform/
 .terraform.lock.hcl
 **/.terraform.lock.hcl
+
+# Arquivos enviados pelo sistema em desenvolvimento (fotos, notas fiscais)
+data/uploads/

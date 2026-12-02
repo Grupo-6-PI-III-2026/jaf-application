@@ -1026,24 +1026,6 @@
   font-weight: 600;
 }
 
-.inputDataPresenca {
-  height: var(--altura-controle);
-  box-sizing: border-box;
-  padding: 0 12px;
-  border: 1px solid var(--cor-borda-controle);
-  border-radius: var(--raio);
-  background: var(--cor-superficie);
-  color: var(--cor-texto);
-  font: inherit;
-  font-size: 14px;
-  outline: none;
-}
-
-.inputDataPresenca:focus-visible {
-  border-color: var(--cor-texto);
-  box-shadow: 0 0 0 3px var(--cor-foco);
-}
-
 /* ---------- Lista em cards (telas menores que lg) ---------- */
 .listaCards {
   list-style: none;

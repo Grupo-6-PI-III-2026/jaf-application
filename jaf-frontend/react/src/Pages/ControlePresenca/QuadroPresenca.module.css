@@ -1,0 +1,358 @@
+.scroll {
+  overflow-x: auto;
+}
+
+/* Layout fixo: as colunas de dia dividem a largura restante, então um mês inteiro cabe na tela. */
+.quadro {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.quadro th,
+.quadro td {
+  border-bottom: 1px solid #e9ecef;
+  background: #fff;
+}
+
+.quadro thead th {
+  padding: 8px 2px;
+  color: #6c757d;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* Coluna do colaborador fica fixa se a tela for estreita e o quadro rolar. */
+.colPessoa {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  padding: 10px 14px !important;
+  text-align: left;
+  border-right: 1px solid #e9ecef;
+  overflow: hidden;
+}
+
+.quadro tbody .colPessoa {
+  font-weight: 400;
+}
+
+.colTotal {
+  padding: 0 4px;
+  text-align: center;
+  color: #495057;
+  font-variant-numeric: tabular-nums;
+}
+
+.inicioTotais {
+  border-left: 1px solid #e9ecef;
+}
+
+.frequencia {
+  font-weight: 700;
+  color: #333;
+}
+
+.numFalta {
+  color: #b42318;
+  font-weight: 700;
+}
+
+.colDia {
+  padding: 6px 2px;
+  text-align: center;
+}
+
+.quadro .fds {
+  background: #f6f7f9;
+}
+
+.quadro .hoje {
+  background: #fffbeb;
+}
+
+.quadro thead .colDia button {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  max-width: 44px;
+  padding: 3px 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #6c757d;
+  font: inherit;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.quadro thead .colDia button strong {
+  color: #333;
+  font-size: 14px;
+}
+
+.compacto thead .colDia button strong {
+  font-size: 12px;
+}
+
+.quadro thead .colDia button:hover {
+  background: #e9ecef;
+}
+
+.quadro thead .hoje button strong {
+  color: #7a5300;
+}
+
+.pessoa {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pessoa > div {
+  min-width: 0;
+}
+
+.pessoa strong {
+  display: block;
+  color: #333;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pessoa small {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  color: #6c757d;
+  font-size: 12px;
+}
+
+.badgePendente {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.avatar {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff4cc;
+  color: #7a5300;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.celula {
+  width: 100%;
+  max-width: 40px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.compacto .celula {
+  max-width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+
+.celula:disabled {
+  cursor: default;
+}
+
+.celula:not(:disabled):hover {
+  outline: 2px solid #ffc107;
+  outline-offset: 1px;
+}
+
+.celula:focus-visible {
+  outline: 2px solid #ffc107;
+  outline-offset: 2px;
+}
+
+.presente {
+  background: #16a34a;
+  color: #fff;
+}
+
+.falta {
+  background: #dc2626;
+  color: #fff;
+}
+
+.pendente {
+  background: #fffbeb;
+  border: 1.5px dashed #d97706;
+}
+
+/* Fim de semana e futuro: sem bloco. No fim de semana dá para registrar; o "+" aparece ao passar o mouse. */
+.livre:not(:disabled):hover::after {
+  content: "+";
+  color: #adb5bd;
+}
+
+.naoAlocado {
+  color: #ced4da;
+  font-weight: 400;
+}
+
+.quadro tfoot th,
+.quadro tfoot td {
+  padding: 8px 2px;
+  border-bottom: none;
+  background: #f8f9fa;
+  color: #6c757d;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.quadro tfoot .colPessoa {
+  text-align: left;
+  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.quadro tfoot .hoje {
+  background: #fff4cc;
+}
+
+.menu {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border: 1px solid #e9ecef;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+}
+
+.menuTitulo {
+  margin: 0 0 4px;
+  padding: 4px 8px 8px;
+  border-bottom: 1px solid #e9ecef;
+  color: #333;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.menuTitulo small {
+  display: block;
+  color: #6c757d;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #333;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu button:hover:not(:disabled),
+.menu button:focus-visible {
+  background: #fffbeb;
+  outline: none;
+}
+
+.menu button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.iconePresente {
+  color: #16a34a;
+}
+
+.iconeFalta {
+  color: #dc2626;
+}
+
+.legenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: #dee2e6;
+  font-size: 12px;
+}
+
+.legenda li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.amostra {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 18px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.amostraFds {
+  background: #f6f7f9;
+}
+
+.legenda .naoAlocado {
+  background: #fff;
+  color: #6c757d;
+}
+
+@media (max-width: 767.98px) {
+  .quadro col:first-child {
+    width: 150px !important;
+  }
+
+  .colPessoa {
+    padding: 8px 10px !important;
+  }
+
+  .pessoa .avatar {
+    display: none;
+  }
+}
