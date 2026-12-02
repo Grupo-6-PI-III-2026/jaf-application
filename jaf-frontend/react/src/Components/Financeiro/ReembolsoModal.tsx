@@ -3,10 +3,10 @@ import { toast } from "sonner";
 import { useChaveIdempotencia } from "../../Utils/idempotencia";
 import { financeiroService, type Reembolso } from "../../Service/Financeiro/financeiroService";
 import type { Gasto } from "../../Service/Gastos/gastoService";
-import { hojeIso } from "../PeriodoFiltro/periodUtils";
 import { formatarDataIso } from "../../Utils/data";
 import { useHoje } from "../../Hooks/useHoje";
-import { dataValida, erroApi, moeda, valorDecimal } from "../../Utils/financeiro";
+import { dataValida, erroApi, moeda } from "../../Utils/financeiro";
+import { useCurrencyMask } from "../../Hooks/useCurrencyMask";
 import styles from "./Financeiro.module.css";
 import { useAuthz } from "../../Hooks/useAuthz";
 import { useDialogs } from "../Feedback/DialogContext";
@@ -22,7 +22,7 @@ export default function ReembolsoModal({ gasto, onFechar, onAtualizado }: { gast
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
-  const [valor, setValor] = useState("");
+  const { value: valor, getNumericValue: getValorValue, setValue: setValor } = useCurrencyMask();
   const hoje = useHoje();
   const hojeAnterior = useRef(hoje);
   const [data, setData] = useState(hoje);
@@ -56,11 +56,11 @@ export default function ReembolsoModal({ gasto, onFechar, onAtualizado }: { gast
   async function registrar(e: FormEvent) {
     e.preventDefault();
     if (!dados || !podePagar || enviando.current || requerConsulta) return;
-    const numero = valorDecimal(valor);
-    if (numero === null || Math.round(numero * 100) > Math.round(dados.saldoPendente * 100)) {
+    const numero = getValorValue();
+    if (numero === null || numero <= 0 || Math.round(numero * 100) > Math.round(dados.saldoPendente * 100)) {
       toast.error("Informe um valor positivo, com até duas casas decimais, não superior ao saldo pendente."); return;
     }
-    if (!dataValida(data, hojeIso(), gasto.dtGasto) || observacao.length > 1000) {
+    if (!dataValida(data, hoje, gasto.dtGasto) || observacao.length > 1000) {
       toast.error("A data deve estar entre a data do gasto e hoje; observação com até 1000 caracteres."); return;
     }
     enviando.current = true;
@@ -91,7 +91,7 @@ export default function ReembolsoModal({ gasto, onFechar, onAtualizado }: { gast
       {dados.pagamentos.length === 0 ? <p>Nenhum pagamento registrado.</p> : <ol className={styles.historico}>{dados.pagamentos.map((p) => <li key={p.id}><strong>{moeda(p.valor)}</strong> · {formatarDataIso(p.dataPagamento)}{p.observacao && <p>{p.observacao}</p>}</li>)}</ol>}
       {podePagar && dados.podeRegistrar !== false && dados.saldoPendente > 0 && <form className={styles.form} onSubmit={registrar}>
         <h3>Registrar pagamento</h3>
-        <label>Valor da parcela<input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} required disabled={salvando || requerConsulta} /></label>
+        <label>Valor da parcela<input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} required disabled={salvando || requerConsulta} maxLength={20} /></label>
         <label>Data do pagamento<input type="date" min={gasto.dtGasto} max={hoje} value={data} onChange={(e) => setData(e.target.value)} required disabled={salvando || requerConsulta} /></label>
         <label>Observação (opcional)<textarea value={observacao} onChange={(e) => setObservacao(e.target.value)} maxLength={1000} disabled={salvando || requerConsulta} /></label>
         <p>Depois de salvo, o pagamento não pode ser alterado nem apagado. Confira os dados.</p>

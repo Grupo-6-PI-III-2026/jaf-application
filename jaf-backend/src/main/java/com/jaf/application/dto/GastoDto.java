@@ -47,6 +47,7 @@ public class GastoDto {
     public void setVersao(Long versao) {
         this.versao = versao;
     }
+
     public String getDescricao() {
         return descricao;
     }

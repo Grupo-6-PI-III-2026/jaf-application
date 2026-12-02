@@ -86,6 +86,7 @@ public class SecurityConfiguracao {
                         // CORREÇÃO DE SEGURANÇA A01: Removido acesso público ao cadastro de funcionários
                         // Antes: .requestMatchers(HttpMethod.POST, "/funcionarios").permitAll()
                         // Agora: exige autenticação e permissão específica (ver @PreAuthorize no controller)
+                        .requestMatchers(HttpMethod.GET, "/arquivos").permitAll()  // protegido pela URL assinada
                         .anyRequest().authenticated()                  // todas as outras exigem token
                 )
 

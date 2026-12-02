@@ -1,5 +1,6 @@
 package com.jaf.application.service;
 
+import com.jaf.application.armazenamento.ArquivoService;
 import com.jaf.application.dto.ObraResumoDto;
 import com.jaf.application.dto.PessoaDaObraDto;
 import com.jaf.application.enums.FuncaoObra;
@@ -20,12 +21,14 @@ public class ObraResumoService {
     private final ObraService obraService;
     private final GastoRepository gastoRepository;
     private final AlocacaoObraRepository alocacaoObraRepository;
+    private final ArquivoService arquivos;
 
     public ObraResumoService(ObraService obraService, GastoRepository gastoRepository,
-                             AlocacaoObraRepository alocacaoObraRepository) {
+                             AlocacaoObraRepository alocacaoObraRepository, ArquivoService arquivos) {
         this.obraService = obraService;
         this.gastoRepository = gastoRepository;
         this.alocacaoObraRepository = alocacaoObraRepository;
+        this.arquivos = arquivos;
     }
 
     /**
@@ -47,7 +50,8 @@ public class ObraResumoService {
 
         return obras.map(obra -> new ObraResumoDto(obra.getId(), obra.getTitulo(), obra.getStatus(), obra.getDtInicio(),
                 obra.getDtTerminoPrevisto(), responsaveis.get(obra.getId()),
-                admin ? totais.getOrDefault(obra.getId(), BigDecimal.ZERO) : null));
+                admin ? totais.getOrDefault(obra.getId(), BigDecimal.ZERO) : null,
+                arquivos.gerarUrl(obra.getFotoChave())));
     }
 
     // Prefere o gestor da obra; sem gestor, a alocação mais antiga.

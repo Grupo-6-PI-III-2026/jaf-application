@@ -9,6 +9,7 @@ import com.jaf.application.exceptions.StaleVersion;
 import com.jaf.application.exceptions.TooManyRequests;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -96,6 +97,13 @@ public class GlobalExceptionHandler {
                 request.getDescription(false).replace("uri=", "")
         );
         return new ResponseEntity<>(error, HttpStatus.CONFLICT);
+    }
+
+    /** Restrição única violada por gravações simultâneas (ex.: duas pessoas registrando a mesma presença). */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleDataIntegrity(DataIntegrityViolationException ex, WebRequest request) {
+        logger.warn("DataIntegrityViolation: {} - Path: {}", ex.getMostSpecificCause().getMessage(), request.getDescription(false));
+        return handleConflict(new Conflict("Este registro foi alterado ao mesmo tempo por outra pessoa. Recarregue e tente novamente."), request);
     }
 
     @ExceptionHandler(Forbidden.class)

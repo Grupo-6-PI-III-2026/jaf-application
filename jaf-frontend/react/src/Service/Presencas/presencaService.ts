@@ -1,52 +1,51 @@
 import api from "../Auth/Login/Api/Api";
 
-export interface Colaborador {
-  id?: number;
+/** Situação de um colaborador em um dia do quadro (espelha StatusPresencaDia do backend). */
+export type StatusDia = "PRESENTE" | "AUSENTE" | "PENDENTE" | "FIM_DE_SEMANA" | "NAO_ALOCADO" | "FUTURO";
+
+export interface DiaPresenca {
+  data: string;
+  status: StatusDia;
+  /** Só existe quando há registro (PRESENTE ou AUSENTE). */
+  presencaId: number | null;
+}
+
+export interface ColaboradorPresenca {
   funcionarioId: number;
   funcionarioNome: string;
   funcionarioCargo: string;
-  data: string;
-  presente: boolean;
-  desabilitado?: boolean;
+  dias: DiaPresenca[];
 }
 
-export interface PresencaRequest {
-  funcionarioId: number;
-  obraId: number;
+export interface ResumoPresenca {
+  from: string;
+  to: string;
+  /** "Hoje" segundo o servidor (fuso America/Sao_Paulo). */
+  hoje: string;
+  colaboradores: ColaboradorPresenca[];
+}
+
+export interface RegistroPresenca {
   data: string;
+  funcionarioId: number;
   presente: boolean;
-  horarioEntrada?: string;
-  horarioSaida?: string;
 }
 
 export const presencaService = {
-  listarPorObraEData: async (obraId: number, data: string): Promise<Colaborador[]> => {
-    const response = await api.get(`/presencas/obra/${obraId}/data/${data}`);
+  resumo: async (obraId: number, from: string, to: string): Promise<ResumoPresenca> => {
+    const response = await api.get(`/presencas/obra/${obraId}/resumo`, { params: { from, to } });
     return response.data;
   },
 
-  listarPorObraEPeriodo: async (obraId: number, from: string, to: string): Promise<Colaborador[]> => {
-    const response = await api.get(`/presencas/obra/${obraId}/periodo`, {
-      params: { from, to },
-    });
-    return response.data;
+  /**
+   * Define presente/ausente em um ou mais dias (célula, dia da equipe ou mês inteiro), criando ou
+   * ajustando registros. Idempotente e atômico: ou grava tudo, ou nada.
+   */
+  registrar: async (obraId: number, registros: RegistroPresenca[]): Promise<void> => {
+    await api.put(`/presencas/obra/${obraId}/registros`, { registros });
   },
 
-  criarPresenca: async (payload: PresencaRequest) => {
-    const response = await api.post("/presencas", payload);
-    return response.data;
-  },
-
-  alternarPresenca: async (id: number) => {
-    await api.patch(`/presencas/${id}/alternar`);
-  },
-
-  atualizarPresenca: async (id: number, payload: PresencaRequest) => {
-    const response = await api.put(`/presencas/${id}`, payload);
-    return response.data;
-  },
-
-  deletarPresenca: async (id: number) => {
+  deletarPresenca: async (id: number): Promise<void> => {
     await api.delete(`/presencas/${id}`);
   },
 };

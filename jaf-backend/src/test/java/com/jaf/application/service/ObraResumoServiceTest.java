@@ -24,7 +24,8 @@ class ObraResumoServiceTest {
     private final ObraService obraService = mock(ObraService.class);
     private final GastoRepository gastos = mock(GastoRepository.class);
     private final AlocacaoObraRepository alocacoes = mock(AlocacaoObraRepository.class);
-    private final ObraResumoService service = new ObraResumoService(obraService, gastos, alocacoes);
+    private final ObraResumoService service = new ObraResumoService(obraService, gastos, alocacoes,
+            mock(com.jaf.application.armazenamento.ArquivoService.class));
 
     private Obra obra(long id) {
         var obra = new Obra();

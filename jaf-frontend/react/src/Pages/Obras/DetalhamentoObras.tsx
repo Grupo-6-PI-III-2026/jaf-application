@@ -33,7 +33,7 @@ import ReembolsoModal from "../../Components/Financeiro/ReembolsoModal";
 import NotasFiscaisGasto from "../../Components/NotasFiscais/NotasFiscaisGasto";
 import ResumoReembolsos from "../../Components/Financeiro/ResumoReembolsos";
 import ExportarGastosModal from "../../Components/ExportarGastos/ExportarGastosModal";
-import { dataValida, erroApi, valorDecimal } from "../../Utils/financeiro";
+import { dataValida, erroApi } from "../../Utils/financeiro";
 import { tratarErroApi } from "../../Utils/erro";
 import { validarNotaFiscal } from "../../Utils/arquivo";
 import { diasEntreIso, formatarDataIso, hojeSaoPaulo } from "../../Utils/data";
@@ -41,6 +41,9 @@ import { useHoje } from "../../Hooks/useHoje";
 import { logger } from "../../Utils/logger";
 import { useAuthz } from "../../Hooks/useAuthz";
 import { useDialogs } from "../../Components/Feedback/DialogContext";
+import { useCurrencyMask } from "../../Hooks/useCurrencyMask";
+import ImagemComPadrao from "../../Components/ImagemComPadrao/ImagemComPadrao";
+import { FOTO_MAX_BYTES, IMAGEM_OBRA_PADRAO, TIPOS_FOTO_ACEITOS } from "../../Constants/imagens";
 
 const ITENS_POR_PAGINA = 5;
 
@@ -145,12 +148,14 @@ export default function DetalhamentoObras() {
   const [ordemFinanceira, setOrdemFinanceira] = useState<"data" | "valor" | "alfabetica">("data");
   const [filtroMetodoPagamento, setFiltroMetodoPagamento] = useState("TODOS");
   const [periodoFinanceiro, setPeriodoFinanceiro] = useState<PeriodoFiltroValue>(periodoFiltroInicial);
-  const [dataSelecionada, setDataSelecionada] = useState<string>(dataHoje());
   const [notaFiscalArquivo, setNotaFiscalArquivo] = useState<File | null>(null);
+  const [notaFiscalJobId, setNotaFiscalJobId] = useState<string | null>(null);
   const [processandoNotaFiscal, setProcessandoNotaFiscal] = useState(false);
   const [mensagemNotaFiscal, setMensagemNotaFiscal] = useState<string | null>(null);
   const [numeroNotaFiscal, setNumeroNotaFiscal] = useState("");
   const [cnpjNotaFiscal, setCnpjNotaFiscal] = useState("");
+  const [fotoObraArquivo, setFotoObraArquivo] = useState<File | null>(null);
+  const [removerFotoObra, setRemoverFotoObra] = useState(false);
   const [novoGasto, setNovoGasto] = useState({
     descricao: "",
     categoria: "MATERIAL",
@@ -168,6 +173,8 @@ export default function DetalhamentoObras() {
     dtInicio: dataHoje(),
     dtTerminoPrevisto: dataHoje(),
   });
+  const { value: orcamentoEditavel, getNumericValue: getOrcamentoEditavelValue, setValue: setOrcamentoEditavel } = useCurrencyMask();
+  const { value: valorGasto, getNumericValue: getValorGastoValue, setValue: setValorGasto } = useCurrencyMask();
   const [obra, setObra] = useState<Obra | null>(null);
   const [gastos, setGastos] = useState<Gasto[]>([]);
   const [pessoasObra, setPessoasObra] = useState<PessoaDaObra[]>([]);
@@ -211,9 +218,11 @@ export default function DetalhamentoObras() {
         
         setObra(obraData);
         if (!obraData) { setGastos([]); setAlocacoes([]); return; }
+        const orcamentoFormatado = obraData.orcamento ? Number(obraData.orcamento).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
+        setOrcamentoEditavel(orcamentoFormatado);
         setEdicaoObra({
           titulo: obraData.titulo,
-          orcamento: obraData.orcamento ?? "",
+          orcamento: orcamentoFormatado,
           status: obraData.status,
           dtInicio: obraData.dtInicio,
           dtTerminoPrevisto: obraData.dtTerminoPrevisto,
@@ -238,7 +247,7 @@ export default function DetalhamentoObras() {
       } finally {
         setCarregando(false);
       }
-  }, [id, podeVisualizarAlocacoes]);
+  }, [id, podeVisualizarAlocacoes, setOrcamentoEditavel]);
 
   const obraId = obra?.id;
   useEffect(() => {
@@ -360,6 +369,7 @@ export default function DetalhamentoObras() {
 
   function limparNotaFiscal() {
     setNotaFiscalArquivo(null);
+    setNotaFiscalJobId(null);
     setMensagemNotaFiscal(null);
     setNumeroNotaFiscal("");
     setCnpjNotaFiscal("");
@@ -368,6 +378,7 @@ export default function DetalhamentoObras() {
   function selecionarNotaFiscal(arquivo: File | null) {
     if (!arquivo) {
       setNotaFiscalArquivo(null);
+      setNotaFiscalJobId(null);
       return;
     }
     const erroArquivo = validarNotaFiscal(arquivo);
@@ -376,13 +387,26 @@ export default function DetalhamentoObras() {
       return;
     }
     setNotaFiscalArquivo(arquivo);
+    // Outro arquivo invalida a leitura do OCR feita com o anterior.
+    setNotaFiscalJobId(null);
     setMensagemNotaFiscal(null);
+  }
+
+  function selecionarFotoObra(arquivo: File | null) {
+    if (!arquivo) return;
+    if (!TIPOS_FOTO_ACEITOS.split(",").includes(arquivo.type) || arquivo.size > FOTO_MAX_BYTES) {
+      toast.error("Envie uma imagem JPG, PNG, WEBP ou GIF de até 5 MB");
+      return;
+    }
+    setFotoObraArquivo(arquivo);
+    setRemoverFotoObra(false);
   }
 
   function fecharModalGasto() {
     if (salvandoGasto || processandoNotaFiscal) return;
     setModalGastoAberto(false);
     setGastoEditando(null);
+    setValorGasto("");
     limparNotaFiscal();
   }
 
@@ -392,9 +416,21 @@ export default function DetalhamentoObras() {
 
   function fecharModalEdicao() {
     setModalEdicaoAberto(false);
+    setFotoObraArquivo(null);
+    setRemoverFotoObra(false);
     if (searchParams.get("editar")) {
       setSearchParams({});
     }
+  }
+
+  async function aplicarFotoObra(obraSalva: Obra) {
+    try {
+      if (fotoObraArquivo) return await obraService.enviarFoto(obraSalva.id, fotoObraArquivo);
+      if (removerFotoObra && obraSalva.fotoUrl) return await obraService.removerFoto(obraSalva.id);
+    } catch (error) {
+      toast.warning(erroApi(error, "Obra salva, mas não foi possível atualizar a foto"));
+    }
+    return obraSalva;
   }
 
   async function salvarEdicaoObra(evento: FormEvent<HTMLFormElement>) {
@@ -402,8 +438,9 @@ export default function DetalhamentoObras() {
 
     if (!obra) return;
 
-    const orcamento = admin ? valorDecimal(edicaoObra.orcamento) : null;
-    if (admin && orcamento === null) {
+    // Só o ADMIN vê e altera o orçamento; os demais salvam pelo PATCH, sem esse campo.
+    const orcamento = admin ? getOrcamentoEditavelValue() : null;
+    if (admin && (orcamento === null || orcamento <= 0)) {
       toast.error("Informe um orçamento positivo com até duas casas decimais");
       return;
     }
@@ -423,7 +460,11 @@ export default function DetalhamentoObras() {
       const obraAtualizada = admin && orcamento !== null
         ? await obraService.atualizar(obra.id, { ...dadosObra, orcamento: String(orcamento) })
         : await obraService.atualizarParcial(obra.id, dadosObra);
-      setObra(obraAtualizada);
+      // A foto vai depois dos dados; a resposta dela já traz a nova versão da obra.
+      setObra(await aplicarFotoObra(obraAtualizada));
+      if (obraAtualizada.orcamento) {
+        setOrcamentoEditavel(Number(obraAtualizada.orcamento).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+      }
       fecharModalEdicao();
       toast.success("Obra atualizada com sucesso");
     } catch (error) {
@@ -446,8 +487,8 @@ export default function DetalhamentoObras() {
       return;
     }
 
-    const valor = valorDecimal(novoGasto.valor);
-    if (valor === null) {
+    const valor = getValorGastoValue();
+    if (valor === null || valor <= 0) {
       toast.error("Informe um valor positivo com até duas casas decimais e dentro do limite seguro");
       return;
     }
@@ -475,14 +516,15 @@ export default function DetalhamentoObras() {
         : await gastoService.criar(payload, chaveGasto.atual());
       if (!gastoEditando) chaveGasto.renovar();
       if (notaFiscalArquivo) {
+        const dadosNota = { numero: numeroNotaFiscal, cnpjEmitente: cnpjNotaFiscal };
         try {
-          await notaFiscalService.anexar(gastoSalvo.id, notaFiscalArquivo, {
-            numero: numeroNotaFiscal,
-            cnpjEmitente: cnpjNotaFiscal,
-          });
-        } catch {
+          // Com a leitura do OCR concluída, o arquivo já está no servidor e só passa a ser a nota deste gasto.
+          if (notaFiscalJobId) await notaFiscalService.anexarDoOcr(gastoSalvo.id, notaFiscalJobId, dadosNota);
+          else await notaFiscalService.anexar(gastoSalvo.id, notaFiscalArquivo, dadosNota);
+        } catch (error) {
           setGastoEditando(gastoSalvo);
-          setMensagemNotaFiscal("O gasto foi salvo, mas a nota não foi anexada. Tente novamente.");
+          setRevisaoFinanceira((r) => r + 1);
+          setMensagemNotaFiscal(erroApi(error, "O gasto foi salvo, mas a nota não foi anexada. Tente novamente."));
           toast.warning("Gasto salvo. Não foi possível anexar a nota fiscal.");
           return;
         }
@@ -491,6 +533,7 @@ export default function DetalhamentoObras() {
       setRevisaoFinanceira((r) => r + 1);
       setModalGastoAberto(false);
       setGastoEditando(null);
+      setValorGasto("");
       limparNotaFiscal();
       setNovoGasto({
         descricao: "",
@@ -551,6 +594,9 @@ export default function DetalhamentoObras() {
         dtGasto: resultado.dtGasto || gastoAtual.dtGasto,
         metodoPagamento: metodoPagamento || gastoAtual.metodoPagamento,
       }));
+      // O campo Valor exibe e envia o valor da máscara de moeda; sem isto o valor lido da nota não aparecia.
+      if (resultado.valor) setValorGasto(formatarValorInput(resultado.valor));
+      setNotaFiscalJobId(resultado.jobId ?? null);
 
       setMensagemNotaFiscal(resultado.mensagem);
       toast.success("Campos preenchidos a partir da nota fiscal");
@@ -565,9 +611,11 @@ export default function DetalhamentoObras() {
 
   function editarGasto(gasto: Gasto) {
     setGastoEditando(gasto);
+    const valorFormatado = gasto.valor.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    setValorGasto(valorFormatado);
     setNovoGasto({ descricao: gasto.descricao, categoria: gasto.categoria,
       metodoPagamento: gasto.metodoPagamento === "REEMBOLSO" ? "PIX" : gasto.metodoPagamento,
-      etapa: gasto.etapa, valor: gasto.valor.toFixed(2), dtGasto: gasto.dtGasto,
+      etapa: gasto.etapa, valor: valorFormatado, dtGasto: gasto.dtGasto,
       funcionarioId: String(gasto.funcionario.id), reembolsoFuncionario: gasto.metodoPagamento === "REEMBOLSO" });
     setModalGastoAberto(true);
   }
@@ -687,7 +735,6 @@ export default function DetalhamentoObras() {
         onFechar={() => setControlePresencaAberto(false)}
         obraId={obra.id}
         obraTitulo={obra.titulo}
-        data={dataSelecionada}
       />
 
       {modalEdicaoAberto && (
@@ -711,7 +758,7 @@ export default function DetalhamentoObras() {
               {admin && (
                 <label>
                   Orçamento
-                  <input value={edicaoObra.orcamento} onChange={(evento) => atualizarEdicaoObra("orcamento", evento.target.value)} required inputMode="decimal" />
+                  <input value={orcamentoEditavel} onChange={(e) => setOrcamentoEditavel(e.target.value)} required inputMode="decimal" maxLength={20} />
                 </label>
               )}
               <label>
@@ -731,6 +778,32 @@ export default function DetalhamentoObras() {
                 Término previsto
                 <input type="date" value={edicaoObra.dtTerminoPrevisto} onChange={(evento) => atualizarEdicaoObra("dtTerminoPrevisto", evento.target.value)} required />
               </label>
+              <div className={styles.notaFiscalBox}>
+                <div>
+                  <strong>Foto da obra</strong>
+                  <span>
+                    {fotoObraArquivo
+                      ? fotoObraArquivo.name
+                      : removerFotoObra || !obra.fotoUrl
+                        ? "Sem foto: a imagem padrão será exibida."
+                        : "A foto atual será mantida."}
+                  </span>
+                </div>
+                <label className={styles.botaoUploadNota}>
+                  <Upload size={16} />
+                  Escolher foto
+                  <input type="file" accept={TIPOS_FOTO_ACEITOS} onChange={(evento) => selecionarFotoObra(evento.target.files?.[0] ?? null)} />
+                </label>
+                {(fotoObraArquivo || (obra.fotoUrl && !removerFotoObra)) && (
+                  <button
+                    type="button"
+                    className={styles.botaoProcessarNota}
+                    onClick={() => { setFotoObraArquivo(null); setRemoverFotoObra(Boolean(obra.fotoUrl)); }}
+                  >
+                    Usar imagem padrão
+                  </button>
+                )}
+              </div>
             </div>
 
             <footer className={styles.modalFooter}>
@@ -760,7 +833,13 @@ export default function DetalhamentoObras() {
               <div className={styles.notaFiscalBox}>
                 <div>
                   <strong>Nota fiscal</strong>
-                  <span>{notaFiscalArquivo ? notaFiscalArquivo.name : "Selecione uma imagem ou PDF para preencher os campos automaticamente."}</span>
+                  <span>
+                    {notaFiscalArquivo
+                      ? notaFiscalArquivo.name
+                      : gastoEditando
+                        ? "Para anexar mais uma nota a este gasto, escolha o arquivo. Cada nota pertence a um único gasto."
+                        : "Selecione uma imagem ou PDF. A nota fica anexada ao gasto e pode preencher os campos automaticamente."}
+                  </span>
                   {mensagemNotaFiscal && <small>{mensagemNotaFiscal}</small>}
                 </div>
                 <label className={styles.botaoUploadNota}>
@@ -788,6 +867,7 @@ export default function DetalhamentoObras() {
                 >
                   {processandoNotaFiscal ? "Lendo nota..." : "Extrair campos"}
                 </button>
+                {gastoEditando && <NotasFiscaisGasto gastoId={gastoEditando.id} podeExcluir={admin} />}
               </div>
 
               <label>
@@ -796,7 +876,7 @@ export default function DetalhamentoObras() {
               </label>
               <label>
                 Valor
-                <input value={novoGasto.valor} onChange={(evento) => atualizarNovoGasto("valor", evento.target.value)} required inputMode="decimal" placeholder="0,00" />
+                <input value={valorGasto} onChange={(e) => { setValorGasto(e.target.value); atualizarNovoGasto("valor", e.target.value); }} required inputMode="decimal" placeholder="0,00" maxLength={20} />
               </label>
               <label>
                 Responsável
@@ -895,23 +975,13 @@ export default function DetalhamentoObras() {
         <div className={styles.cabecalhoEsquerda}></div>
         <div className={styles.cabecalhoAcoes}>
           {podeRegistrarPresenca && (
-            <>
-              <input
-                type="date"
-                className={styles.inputDataPresenca}
-                max={hoje}
-                value={dataSelecionada}
-                onChange={(e) => setDataSelecionada(e.target.value)}
-                aria-label="Data do controle de presença"
-              />
-              <button
-                type="button"
-                className={styles.botaoSecundario}
-                onClick={() => setControlePresencaAberto(true)}
-              >
-                Controle de presença
-              </button>
-            </>
+            <button
+              type="button"
+              className={styles.botaoSecundario}
+              onClick={() => setControlePresencaAberto(true)}
+            >
+              Controle de presença
+            </button>
           )}
           {podeCriarGasto && (
             <button type="button" className={styles.botaoPrimario} onClick={() => {
@@ -920,6 +990,7 @@ export default function DetalhamentoObras() {
               let salvo: Partial<typeof padrao> = {};
               try { salvo = chaveRascunho ? JSON.parse(sessionStorage.getItem(chaveRascunho) ?? "{}") : {}; } catch { salvo = {}; }
               setNovoGasto({ ...padrao, ...salvo });
+              setValorGasto(salvo.valor ?? "");
               setModalGastoAberto(true);
             }}>
               <Plus size={16} />
@@ -932,10 +1003,7 @@ export default function DetalhamentoObras() {
       {/* Card da obra */}
       <div className={styles.cardObra}>
         <div className={styles.cardObraImagem}>
-          <img
-            src="https://s2.glbimg.com/YgImWrcpJX6FAHRJOlZtEnTaHYc=/e.glbimg.com/og/ed/f/original/2020/12/23/apartamento-sao-paulo-260-m2-atemporal3.jpg"
-            alt={obra.titulo}
-          />
+          <ImagemComPadrao src={obra.fotoUrl} padrao={IMAGEM_OBRA_PADRAO} alt={obra.titulo} />
         </div>
         <div className={styles.cardObraInformacoes}>
           <div className={styles.badgeStatus}>
@@ -1172,6 +1240,7 @@ export default function DetalhamentoObras() {
                 <th>ETAPA</th>
                 <th>MATERIAL</th>
                 <th>DATA</th>
+                <th>NOTA</th>
                 <th>AÇÕES</th>
               </tr>
             </thead>
@@ -1204,15 +1273,13 @@ export default function DetalhamentoObras() {
                     <td>{gasto.etapa || "-"}</td>
                     <td>{gasto.categoria || "-"}</td>
                     <td>{formatarData(gasto.dtGasto)}</td>
-                    <td>
-                      {renderizarAcoesGasto(gasto)}
-                      <NotasFiscaisGasto gastoId={gasto.id} podeExcluir={admin} />
-                    </td>
+                    <td><NotasFiscaisGasto gastoId={gasto.id} podeExcluir={admin} vazio={<span className={styles.semReembolso} title="Sem nota fiscal">—</span>} /></td>
+                    <td>{renderizarAcoesGasto(gasto)}</td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan={9} className={styles.estadoLista}>
+                  <td colSpan={10} className={styles.estadoLista}>
                     {buscaFinanceira ? "Nenhum lançamento encontrado para a busca." : "Nenhum gasto registrado para esta obra."}
                   </td>
                 </tr>

@@ -39,7 +39,7 @@ describe("painel financeiro", () => {
     expect(financeiroService.atualizar).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Salvando..." })).toBeDisabled();
     await act(async () => concluir({ totalRecebido: 199.99, totalGasto: 150, saldo: 49.99 }));
-    expect(input).toHaveValue("199.99");
+    expect(input).toHaveValue("199,99");
     expect(screen.getByRole("button", { name: "Salvar total recebido" })).toBeEnabled();
   });
   it("ignora resposta de salvamento da obra anterior", async () => {
@@ -50,9 +50,9 @@ describe("painel financeiro", () => {
     fireEvent.submit(input.closest("form")!);
     vi.mocked(financeiroService.buscar).mockResolvedValue({ totalRecebido: 300, totalGasto: 0, saldo: 300 });
     rerender(<FinanceiroObra obraId={2} />);
-    await waitFor(() => expect(screen.getByLabelText("Total recebido acumulado")).toHaveValue("300.00"));
+    await waitFor(() => expect(screen.getByLabelText("Total recebido acumulado")).toHaveValue("300,00"));
     await act(async () => concluir({ totalRecebido: 999, totalGasto: 0, saldo: 999 }));
-    expect(screen.getByLabelText("Total recebido acumulado")).toHaveValue("300.00");
+    expect(screen.getByLabelText("Total recebido acumulado")).toHaveValue("300,00");
     expect(toast.success).not.toHaveBeenCalled();
   });
   it("reinicia resumo ao trocar obra e ignora leitura atrasada", async () => {
@@ -87,15 +87,17 @@ describe("painel financeiro", () => {
     fireEvent.click(screen.getByRole("button", { name: "Salvar total recebido" }));
     await waitFor(() => expect(financeiroService.atualizar).toHaveBeenCalledWith(1, 0));
   });
-  it("não envia recebido negativo ou com três casas", async () => {
+  it("a máscara não deixa digitar negativo nem três casas e vazio não é enviado", async () => {
     render(<FinanceiroObra obraId={1} />);
     const input = await screen.findByLabelText("Total recebido acumulado");
-    for (const valor of ["-1", "1.001"]) {
-      fireEvent.change(input, { target: { value: valor } });
-      fireEvent.click(screen.getByRole("button", { name: "Salvar total recebido" }));
-    }
+    fireEvent.change(input, { target: { value: "-1" } });
+    expect(input).toHaveValue("0,01");
+    fireEvent.change(input, { target: { value: "1.001" } });
+    expect(input).toHaveValue("10,01");
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.submit(input.closest("form")!);
     expect(financeiroService.atualizar).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledTimes(2);
+    expect(toast.error).toHaveBeenCalledTimes(1);
   });
   it("exibe falha de leitura sem inventar saldo zero", async () => {
     vi.mocked(financeiroService.buscar).mockRejectedValue(new Error("Falha"));

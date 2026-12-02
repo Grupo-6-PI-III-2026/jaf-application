@@ -1,5 +1,7 @@
 package com.jaf.application.service;
 
+import com.jaf.application.armazenamento.ArquivoService;
+import com.jaf.application.armazenamento.TipoArquivo;
 import com.jaf.application.dto.ObraDto;
 import com.jaf.application.dto.ObraUpdateDto;
 import com.jaf.application.enums.Cargo;
@@ -23,6 +25,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Collections;
 import java.util.HashSet;
@@ -34,17 +37,21 @@ import java.math.BigDecimal;
 @Transactional
 public class ObraService {
     private static final Logger logger = LoggerFactory.getLogger(ObraService.class);
+    private static final long FOTO_MAX_BYTES = 5L * 1024L * 1024L;
 
     private final ObraRepository obraRepository;
     private final AlocacaoObraRepository alocacaoObraRepository;
     private final FuncionarioRepository funcionarioRepository;
+    private final ArquivoService arquivos;
 
     public ObraService(ObraRepository obraRepository,
                        AlocacaoObraRepository alocacaoObraRepository,
-                       FuncionarioRepository funcionarioRepository) {
+                       FuncionarioRepository funcionarioRepository,
+                       ArquivoService arquivos) {
         this.obraRepository = obraRepository;
         this.alocacaoObraRepository = alocacaoObraRepository;
         this.funcionarioRepository = funcionarioRepository;
+        this.arquivos = arquivos;
     }
 
     public Obra criar(ObraDto dto) {
@@ -219,6 +226,24 @@ public class ObraService {
         }
     }
 
+    public Obra atualizarFoto(Long id, MultipartFile arquivo) {
+        Obra obra = buscarPorId(id);
+        String anterior = obra.getFotoChave();
+        obra.setFotoChave(arquivos.armazenar(arquivo, "obras", TipoArquivo.IMAGENS, FOTO_MAX_BYTES));
+        Obra salva = obraRepository.save(obra);
+        arquivos.removerAposCommit(anterior);
+        return salva;
+    }
+
+    public Obra removerFoto(Long id) {
+        Obra obra = buscarPorId(id);
+        String anterior = obra.getFotoChave();
+        obra.setFotoChave(null);
+        Obra salva = obraRepository.save(obra);
+        arquivos.removerAposCommit(anterior);
+        return salva;
+    }
+
     public void deletar(Long id) {
         logger.info("Tentando deletar obra: ID={}", id);
 
@@ -232,12 +257,15 @@ public class ObraService {
             throw new Conflict("Não é possível excluir esta obra pois existem alocações vinculadas a ela. Remova as alocações antes de excluir a obra.");
         }
 
+        String foto = obraRepository.findById(id).map(Obra::getFotoChave).orElse(null);
         try {
             obraRepository.deleteById(id);
         } catch (DataIntegrityViolationException e) {
             logger.warn("Tentativa de deletar obra com registros vinculados: ID={}", id);
             throw new Conflict("Não é possível excluir esta obra pois existem registros vinculados a ela.");
         }
+        // Só apaga o arquivo depois do commit: se a exclusão falhar, a foto continua válida.
+        arquivos.removerAposCommit(foto);
         logger.info("Obra deletada com sucesso: ID={}", id);
     }
 }

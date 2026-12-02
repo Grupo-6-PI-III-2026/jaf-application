@@ -25,6 +25,8 @@ class GastoServiceTest {
     @Mock AlocacaoObraRepository alocacaoObraRepository;
     @Mock PagamentoReembolsoRepository pagamentos;
     @Mock AcessoObraService acesso;
+    @Mock NotaFiscalRepository notas;
+    @Mock com.jaf.application.armazenamento.ArquivoService arquivos;
     @InjectMocks GastoService service;
     Gasto gasto; GastoDto dto;
 
@@ -144,5 +146,19 @@ class GastoServiceTest {
     @Test void paginacaoInvalidaRetornaErroDeCliente() {
         assertThrows(BadRequest.class, () -> service.listarPaginadoFiltrado(null, null, null, null, null, -1, 20, "id", "asc"));
         assertThrows(BadRequest.class, () -> service.listarPaginadoFiltrado(null, null, null, null, null, 0, 201, "id", "asc"));
+    }
+
+
+    @Test void deletarRemoveAsNotasDoGastoEOsArquivosAposOCommit() {
+        when(gastoRepository.buscarParaAtualizar(3L)).thenReturn(Optional.of(gasto));
+        var nota = new NotaFiscal(); nota.setArquivoChave("notas/nf.pdf");
+        when(notas.findByGastoIdOrderByIdAsc(3L)).thenReturn(java.util.List.of(nota));
+
+        service.deletar(3L);
+
+        var ordem = inOrder(notas, gastoRepository);
+        ordem.verify(notas).deleteAll(java.util.List.of(nota));
+        ordem.verify(gastoRepository).deleteById(3L);
+        verify(arquivos).removerAposCommit("notas/nf.pdf");
     }
 }

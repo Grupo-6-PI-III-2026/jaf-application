@@ -16,9 +16,10 @@ public class FuncionarioPerfilUpdateDto {
     @Size(max = 100, message = "E-mail deve ter no máximo 100 caracteres")
     private String email;
 
-    @Size(max = 512, message = "Foto URL deve ter no maximo 512 caracteres")
-    @Pattern(regexp = "^$|^/uploads/fotos/[0-9a-fA-F-]{36}\\.(jpg|png|gif|webp)$|^/assets/Geral/avatar-[a-z]+\\.svg$",
-            message = "URL de foto inválida")
+    // Avatar padrão (/assets/Geral/avatar-*.svg), vazio para remover, ou a URL temporária da foto já enviada
+    // (só significa "manter a foto"; nunca é gravada). URLs pré-assinadas do S3 passam de 1 KB.
+    // A regra fica no FuncionarioService.atualizarPerfil.
+    @Size(max = 4096, message = "Foto URL deve ter no maximo 4096 caracteres")
     private String fotoUrl;
 
     public String getNome() {

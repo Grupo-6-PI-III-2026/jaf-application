@@ -28,9 +28,9 @@ import { tratarErroApi } from "../../Utils/erro";
 import { logger } from "../../Utils/logger";
 import { useAuthz } from "../../Hooks/useAuthz";
 import { useDialogs } from "../../Components/Feedback/DialogContext";
-
-const IMAGEM_PLACEHOLDER =
-  "https://s2.glbimg.com/YgImWrcpJX6FAHRJOlZtEnTaHYc=/e.glbimg.com/og/ed/f/original/2020/12/23/apartamento-sao-paulo-260-m2-atemporal3.jpg";
+import ImagemComPadrao from "../../Components/ImagemComPadrao/ImagemComPadrao";
+import { IMAGEM_OBRA_PADRAO } from "../../Constants/imagens";
+import { cargoLabel } from "../../Constants/cargos";
 
 const ITENS_POR_PAGINA = 8;
 
@@ -44,22 +44,6 @@ const getIniciais = (nome: string) => {
   return nome.substring(0, 2).toUpperCase();
 };
 
-const CARGO_LABELS: Record<string, string> = {
-  ADMIN: "Administrador",
-  RESPONSAVEL_ADMINISTRATIVO: "Responsável Administrativo",
-  ENGENHEIRO: "Engenheiro",
-  GESTOR_OBRA: "Gestor de Obra",
-  ARQUITETO: "Arquiteto",
-  MESTRE_DE_OBRAS: "Mestre de Obras",
-  OPERADOR_LANCAMENTO: "Operador de Lançamento",
-  PEDREIRO: "Pedreiro",
-  PINTOR: "Pintor",
-  MARCENEIRO: "Marceneiro",
-  GESSEIRO: "Gesseiro",
-};
-
-const cargoLabel = (cargo: string | null | undefined) =>
-  cargo ? (CARGO_LABELS[cargo] ?? cargo.replace(/_/g, " ")) : "Não definido";
 
 const cores = ["#6C63FF", "#FF6584", "#43B89C", "#ffc107", "#9c27b0"];
 
@@ -315,7 +299,7 @@ export default function AlocacaoFuncionario() {
       {/* Card da obra */}
       <div className={styles.cardObra}>
         <div className={styles.cardObraImagem}>
-          <img src={IMAGEM_PLACEHOLDER} alt={obra.titulo} />
+          <ImagemComPadrao src={obra.fotoUrl} padrao={IMAGEM_OBRA_PADRAO} alt={obra.titulo} />
         </div>
         <div className={styles.cardObraInformacoes}>
           <div className={styles.badgeStatus}>

@@ -41,10 +41,16 @@ describe("parcelas de reembolso", () => {
     expect(atualizado).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "Confirmar pagamento" })).not.toBeInTheDocument();
   });
-  it.each(["0", "-1", "70.01", "10.001"])("bloqueia parcela inválida %s", async (valor) => {
+  // A máscara lê só os dígitos como centavos: "70.01" vira 70,01 e "10.001" vira 100,01 (acima do saldo de 70).
+  it.each(["0", "", "70.01", "10.001"])("bloqueia parcela inválida %s", async (valor) => {
     abrir(); fireEvent.change(await screen.findByLabelText("Valor da parcela"), { target: { value: valor } });
-    fireEvent.click(screen.getByRole("button", { name: "Confirmar pagamento" }));
+    fireEvent.submit(screen.getByRole("button", { name: "Confirmar pagamento" }).closest("form")!);
     expect(financeiroService.registrar).not.toHaveBeenCalled();
+  });
+  it("a máscara não aceita sinal negativo", async () => {
+    abrir(); const input = await screen.findByLabelText("Valor da parcela");
+    fireEvent.change(input, { target: { value: "-1" } });
+    expect(input).toHaveValue("0,01");
   });
   it("bloqueia data anterior ao gasto e futura mesmo no submit programático", async () => {
     abrir(); const input = await screen.findByLabelText("Valor da parcela");

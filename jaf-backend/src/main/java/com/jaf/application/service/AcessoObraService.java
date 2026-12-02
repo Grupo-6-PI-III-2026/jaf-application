@@ -1,6 +1,7 @@
 package com.jaf.application.service;
 
 import com.jaf.application.enums.Cargo;
+import com.jaf.application.enums.Permissao;
 import com.jaf.application.exceptions.Forbidden;
 import com.jaf.application.model.Funcionario;
 import com.jaf.application.repository.AlocacaoObraRepository;
@@ -40,6 +41,13 @@ public class AcessoObraService {
         }
         return funcionarios.findByEmailIgnoreCase(auth.getName())
                 .map(f -> f.getCargoGlobal() == Cargo.ADMIN).orElse(false);
+    }
+
+    /** Para regras que dependem do registro alvo (criar exige uma permissão, alterar exige outra). */
+    public boolean possuiPermissao(Permissao permissao) {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.isAuthenticated() && auth.getAuthorities().stream()
+                .anyMatch(autoridade -> permissao.name().equals(autoridade.getAuthority()));
     }
 
     public void exigirAdmin() {

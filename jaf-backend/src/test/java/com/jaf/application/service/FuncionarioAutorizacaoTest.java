@@ -52,7 +52,8 @@ class FuncionarioAutorizacaoTest {
     void preparar() {
         acesso = new AcessoObraService(funcionarios, alocacoes);
         service = new FuncionarioService(encoder, funcionarios, jwt, authenticationManager, acesso,
-                alocacoes, presencas, gastos, relatorios, individuais);
+                alocacoes, presencas, gastos, relatorios, individuais,
+                mock(com.jaf.application.armazenamento.ArquivoService.class));
         cargoService = new CargoPermissaoService(cargos, acesso);
         permissaoService = new FuncionarioPermissaoService(individuais, funcionarios, cargoService, acesso);
         ator = new Funcionario();

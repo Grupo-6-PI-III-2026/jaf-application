@@ -36,7 +36,12 @@
 .metricas dd.negativo { color: var(--cor-perigo); }
 .form { display: grid; gap: 14px; max-width: 420px; }
 .form label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: var(--cor-texto); }
-.form input, .form textarea { min-height: var(--altura-controle); padding: 8px 12px; border: 1px solid var(--cor-borda-controle); border-radius: var(--raio); font: inherit; font-size: 14px; font-weight: 400; background: var(--cor-superficie); color: var(--cor-texto); width: 100%; box-sizing: border-box; outline: none; transition: border-color .15s, box-shadow .15s; }
+.form input, .form textarea { min-height: var(--altura-controle); padding: 8px 12px; border: 1px solid var(--cor-borda-controle); border-radius: var(--raio); font: inherit; font-size: 14px; font-weight: 400; background: var(--cor-superficie); color: var(--cor-texto); width: 100%; box-sizing: border-box; outline: none; transition: border-color .15s, box-shadow .15s; min-width: 0; max-width: 100%; }
+
+.form input[inputMode="decimal"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .form textarea { min-height: 80px; resize: vertical; }
 .form input:focus-visible, .form textarea:focus-visible { border-color: var(--cor-texto); box-shadow: 0 0 0 3px var(--cor-foco); }
 .painel button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--altura-controle); box-sizing: border-box; padding: 0 16px; border-radius: var(--raio); border: 1px solid var(--cor-borda-controle); background: var(--cor-superficie); color: var(--cor-texto); font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background .15s, border-color .15s; }

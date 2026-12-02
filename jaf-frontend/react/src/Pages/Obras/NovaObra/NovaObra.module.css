@@ -160,6 +160,13 @@
   color: #1c1b1b;
   font-family: 'Inter', sans-serif;
   font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.campo[inputMode="decimal"] {
+  max-width: 100%;
 }
 
 .campo::placeholder {
@@ -414,6 +421,14 @@
 }
 
 /* Upload de Arquivos */
+.previewFoto {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 10px;
+  background-color: #f4f7fb;
+}
+
 .areaUpload {
   cursor: pointer;
   display: block;

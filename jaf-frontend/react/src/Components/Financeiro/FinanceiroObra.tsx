@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { financeiroService, type FinanceiroObra as Financeiro } from "../../Service/Financeiro/financeiroService";
-import { erroApi, moeda, valorDecimal } from "../../Utils/financeiro";
+import { erroApi, moeda } from "../../Utils/financeiro";
 import { formatarValorOuTraco } from "../../Utils/dinheiro";
+import { useCurrencyMask } from "../../Hooks/useCurrencyMask";
 import styles from "./Financeiro.module.css";
 import { useAuthz } from "../../Hooks/useAuthz";
 
 export default function FinanceiroObra({ obraId, orcamento, revisao = 0 }: { obraId: number; orcamento?: string; revisao?: number }) {
   const [dados, setDados] = useState<Financeiro | null>(null);
-  const [recebido, setRecebido] = useState("");
+  const { value: recebido, getNumericValue: getRecebidoValue, setValue: setRecebido } = useCurrencyMask();
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
@@ -28,17 +29,23 @@ export default function FinanceiroObra({ obraId, orcamento, revisao = 0 }: { obr
     if (!admin) return;
     let ativo = true;
     financeiroService.buscar(obraId).then((valor) => {
-      if (ativo) { setDados(valor); setRecebido(valor.totalRecebido.toFixed(2)); setErro(""); }
+      if (ativo) {
+        setDados(valor);
+        const recebidoFormatado = valor.totalRecebido.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        setRecebido(recebidoFormatado);
+        setErro("");
+      }
     }).catch((e: unknown) => { if (ativo) setErro(erroApi(e, "Não foi possível carregar o financeiro. Atualize a página para tentar novamente.")); })
       .finally(() => { if (ativo) setCarregando(false); });
     return () => { ativo = false; geracao.current += 1; };
-  }, [obraId, admin, revisao]);
+  }, [obraId, admin, revisao, setRecebido]);
 
   async function salvar(e: FormEvent) {
     e.preventDefault();
     if (!admin || carregando || !dados || envioEmCurso.current) return;
-    const valor = valorDecimal(recebido, true);
-    if (valor === null) { toast.error("Informe um valor de zero ou mais, com até duas casas decimais (exemplo: 1500,50)."); return; }
+    // A máscara só aceita dígitos (sem sinal e com duas casas); vazio é o único valor inválido.
+    const valor = getRecebidoValue();
+    if (valor === null) { toast.error("Informe um valor de zero ou mais (exemplo: 1.500,50)."); return; }
     envioEmCurso.current = true;
     const geracaoEnvio = geracao.current;
     setSalvando(true);
@@ -46,7 +53,8 @@ export default function FinanceiroObra({ obraId, orcamento, revisao = 0 }: { obr
       const atualizado = await financeiroService.atualizar(obraId, valor);
       if (geracaoEnvio !== geracao.current) return;
       setDados(atualizado);
-      setRecebido(atualizado.totalRecebido.toFixed(2));
+      const recebidoFormatado = atualizado.totalRecebido.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      setRecebido(recebidoFormatado);
       setErro("");
       toast.success("Total recebido atualizado");
     } catch (e) { if (geracaoEnvio === geracao.current) toast.error(erroApi(e, "Não foi possível atualizar o recebido")); }
@@ -65,7 +73,7 @@ export default function FinanceiroObra({ obraId, orcamento, revisao = 0 }: { obr
         {orcamento !== undefined && <div><dt>Orçamento planejado (separado)</dt><dd>{formatarValorOuTraco(orcamento)}</dd></div>}
       </dl>
       <form className={styles.form} onSubmit={salvar}>
-        <label>Total recebido acumulado<input inputMode="decimal" value={recebido} onChange={(e) => setRecebido(e.target.value)} required disabled={salvando} /></label>
+        <label>Total recebido acumulado<input inputMode="decimal" value={recebido} onChange={(e) => setRecebido(e.target.value)} required disabled={salvando} maxLength={20} /></label>
         <p>Ao salvar, este valor troca o anterior. Não fica guardado um histórico de recebimentos.</p>
         <div><button className={styles.botaoPrimario} disabled={salvando}>{salvando ? "Salvando..." : "Salvar total recebido"}</button></div>
       </form>

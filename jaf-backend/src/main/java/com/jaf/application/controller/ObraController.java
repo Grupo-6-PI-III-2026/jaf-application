@@ -15,11 +15,14 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+import com.jaf.application.armazenamento.ArquivoService;
 
 import java.util.List;
 
@@ -32,15 +35,22 @@ public class ObraController {
     private final GastoService gastoService;
     private final AlocacaoObraService alocacaoObraService;
     private final com.jaf.application.service.ObraResumoService obraResumoService;
+    private final ArquivoService arquivos;
 
     public ObraController(ObraService obraService,
                           GastoService gastoService,
                           AlocacaoObraService alocacaoObraService,
-                          com.jaf.application.service.ObraResumoService obraResumoService) {
+                          com.jaf.application.service.ObraResumoService obraResumoService,
+                          ArquivoService arquivos) {
         this.obraService = obraService;
         this.obraResumoService = obraResumoService;
         this.gastoService = gastoService;
         this.alocacaoObraService = alocacaoObraService;
+        this.arquivos = arquivos;
+    }
+
+    private ObraResponse resposta(Obra obra, boolean admin) {
+        return ObraResponse.de(obra, admin, arquivos.gerarUrl(obra.getFotoChave()));
     }
 
     @PostMapping
@@ -49,14 +59,14 @@ public class ObraController {
         boolean podeAlocar = authentication.getAuthorities().stream()
                 .anyMatch(authority -> "CRIAR_ALOCACAO".equals(authority.getAuthority()));
         var criador = obraService.buscarFuncionario(authentication.getName());
-        return ResponseEntity.status(HttpStatus.CREATED).body(ObraResponse.de(obraService.criar(dto, criador, podeAlocar), isAdmin(authentication)));
+        return ResponseEntity.status(HttpStatus.CREATED).body(resposta(obraService.criar(dto, criador, podeAlocar), isAdmin(authentication)));
     }
 
     @GetMapping
     @PreAuthorize("hasAuthority('VISUALIZAR_OBRA')")
     public ResponseEntity<List<ObraResponse>> listar(Authentication authentication) {
         boolean admin = isAdmin(authentication);
-        return ListaLimitada.responder(obraService.listarPorUsuario(authentication.getName()).stream().map(obra -> ObraResponse.de(obra, admin)).toList(), "GET /obras");
+        return ListaLimitada.responder(obraService.listarPorUsuario(authentication.getName()).stream().map(obra -> resposta(obra, admin)).toList(), "GET /obras");
     }
 
     @GetMapping("/paginado")
@@ -70,7 +80,7 @@ public class ObraController {
             @RequestParam(required = false) String status) {
         boolean admin = isAdmin(authentication);
         Page<ObraResponse> resposta = obraService.listarPaginadoPorUsuario(
-                authentication.getName(), page, size, sortBy, sortDir, status).map(obra -> ObraResponse.de(obra, admin));
+                authentication.getName(), page, size, sortBy, sortDir, status).map(obra -> resposta(obra, admin));
         return ResponseEntity.ok(com.jaf.application.dto.PageResponse.de(resposta));
     }
 
@@ -99,7 +109,7 @@ public class ObraController {
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('VISUALIZAR_OBRA')")
     public ResponseEntity<ObraResponse> buscarPorId(@PathVariable Long id, Authentication authentication) {
-        return ResponseEntity.ok(ObraResponse.de(obraService.buscarPorIdComEscopo(id, authentication.getName()), isAdmin(authentication)));
+        return ResponseEntity.ok(resposta(obraService.buscarPorIdComEscopo(id, authentication.getName()), isAdmin(authentication)));
     }
 
     @GetMapping("/{id}/gastos")
@@ -124,14 +134,30 @@ public class ObraController {
     @PreAuthorize("hasAuthority('EDITAR_OBRA')")
     public ResponseEntity<ObraResponse> atualizar(@PathVariable Long id, @Valid @RequestBody ObraDto dto, Authentication authentication) {
         obraService.buscarPorIdComEscopo(id, authentication.getName());
-        return ResponseEntity.ok(ObraResponse.de(obraService.atualizar(id, dto, isAdmin(authentication)), isAdmin(authentication)));
+        return ResponseEntity.ok(resposta(obraService.atualizar(id, dto, isAdmin(authentication)), isAdmin(authentication)));
     }
 
     @PatchMapping("/{id}")
     @PreAuthorize("hasAuthority('EDITAR_OBRA')")
     public ResponseEntity<ObraResponse> atualizarParcial(@PathVariable Long id, @Valid @RequestBody ObraUpdateDto dto, Authentication authentication) {
         obraService.buscarPorIdComEscopo(id, authentication.getName());
-        return ResponseEntity.ok(ObraResponse.de(obraService.atualizarParcial(id, dto), isAdmin(authentication)));
+        return ResponseEntity.ok(resposta(obraService.atualizarParcial(id, dto), isAdmin(authentication)));
+    }
+
+    @PostMapping(value = "/{id}/foto", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyAuthority('CRIAR_OBRA', 'EDITAR_OBRA')")
+    public ResponseEntity<ObraResponse> enviarFoto(@PathVariable Long id,
+                                                   @RequestParam("arquivo") MultipartFile arquivo,
+                                                   Authentication authentication) {
+        obraService.buscarPorIdComEscopo(id, authentication.getName());
+        return ResponseEntity.ok(resposta(obraService.atualizarFoto(id, arquivo), isAdmin(authentication)));
+    }
+
+    @DeleteMapping("/{id}/foto")
+    @PreAuthorize("hasAnyAuthority('CRIAR_OBRA', 'EDITAR_OBRA')")
+    public ResponseEntity<ObraResponse> removerFoto(@PathVariable Long id, Authentication authentication) {
+        obraService.buscarPorIdComEscopo(id, authentication.getName());
+        return ResponseEntity.ok(resposta(obraService.removerFoto(id), isAdmin(authentication)));
     }
 
     @DeleteMapping("/{id}")

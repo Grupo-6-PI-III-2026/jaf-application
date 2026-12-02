@@ -50,6 +50,18 @@ public class Obra {
     @org.springframework.data.annotation.LastModifiedBy
     private Long updatedBy;
 
+    @JsonIgnore
+    @Column(name = "foto_chave")
+    private String fotoChave;
+
+    public String getFotoChave() {
+        return fotoChave;
+    }
+
+    public void setFotoChave(String fotoChave) {
+        this.fotoChave = fotoChave;
+    }
+
     public Long getId() {
         return id;
     }

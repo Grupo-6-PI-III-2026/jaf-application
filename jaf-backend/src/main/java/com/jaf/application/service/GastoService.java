@@ -1,5 +1,6 @@
 package com.jaf.application.service;
 
+import com.jaf.application.armazenamento.ArquivoService;
 import com.jaf.application.dto.GastoDto;
 import com.jaf.application.enums.Cargo;
 import com.jaf.application.enums.StatusReembolso;
@@ -12,11 +13,13 @@ import com.jaf.application.exceptions.StaleVersion;
 import com.jaf.application.model.AlocacaoObra;
 import com.jaf.application.model.Funcionario;
 import com.jaf.application.model.Gasto;
+import com.jaf.application.model.NotaFiscal;
 import com.jaf.application.model.Obra;
 import com.jaf.application.repository.AlocacaoObraRepository;
 import com.jaf.application.repository.FuncionarioRepository;
 import com.jaf.application.repository.GastoRepository;
 import com.jaf.application.repository.GastoFiltro;
+import com.jaf.application.repository.NotaFiscalRepository;
 import com.jaf.application.repository.PagamentoReembolsoRepository;
 import com.jaf.application.repository.ObraRepository;
 import org.springframework.data.domain.Page;
@@ -40,6 +43,8 @@ public class GastoService {
     private final AlocacaoObraRepository alocacaoObraRepository;
     private final AcessoObraService acesso;
     private final PagamentoReembolsoRepository pagamentos;
+    private final NotaFiscalRepository notas;
+    private final ArquivoService arquivos;
 
     @org.springframework.beans.factory.annotation.Value("${app.gasto.restringir-autor:false}")
     private boolean restringirAutor;
@@ -49,13 +54,17 @@ public class GastoService {
                         ObraRepository obraRepository,
                         AlocacaoObraRepository alocacaoObraRepository,
                         AcessoObraService acesso,
-                        PagamentoReembolsoRepository pagamentos) {
+                        PagamentoReembolsoRepository pagamentos,
+                        NotaFiscalRepository notas,
+                        ArquivoService arquivos) {
         this.gastoRepository = gastoRepository;
         this.funcionarioRepository = funcionarioRepository;
         this.obraRepository = obraRepository;
         this.alocacaoObraRepository = alocacaoObraRepository;
         this.acesso = acesso;
         this.pagamentos = pagamentos;
+        this.notas = notas;
+        this.arquivos = arquivos;
     }
 
     @Transactional
@@ -227,7 +236,11 @@ public class GastoService {
         if (pagamentos.existsByGastoId(id))
             throw new Conflict("Gasto possui pagamentos; histórico não pode ser excluído.");
         String antes = resumo(gasto);
+        // As notas pertencem só a este gasto: saem junto, e os arquivos só depois do commit.
+        List<NotaFiscal> notasDoGasto = notas.findByGastoIdOrderByIdAsc(id);
+        notas.deleteAll(notasDoGasto);
         gastoRepository.deleteById(id);
+        notasDoGasto.forEach(nota -> arquivos.removerAposCommit(nota.getArquivoChave()));
         AuditLog.registrar("GASTO_EXCLUIDO", "Gasto", id, antes, null);
     }
 

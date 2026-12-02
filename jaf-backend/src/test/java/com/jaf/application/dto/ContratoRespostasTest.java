@@ -25,7 +25,7 @@ class ContratoRespostasTest {
         Obra obra = obra();
 
         var publica = mapper.readTree(mapper.writeValueAsString(ObraResponse.de(obra, false)));
-        assertEquals(Set.of("id", "titulo", "status", "dtInicio", "dtTerminoPrevisto", "versao"), campos(publica));
+        assertEquals(Set.of("id", "titulo", "status", "dtInicio", "dtTerminoPrevisto", "versao", "fotoUrl"), campos(publica));
         assertFalse(publica.has("orcamento"));
         assertFalse(publica.has("totalRecebido"));
 

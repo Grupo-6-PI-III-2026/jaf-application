@@ -20,18 +20,33 @@
   min-width: 0;
 }
 
-.nota a {
+.abrir {
+  /* Sem encolher: em célula de tabela um item flex com overflow:hidden chegava a largura 0 e o nome sumia. */
+  flex: 0 0 auto;
+  max-width: 180px;
   overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: #495057;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
   text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+.abrir:disabled {
+  cursor: progress;
+  opacity: 0.6;
 }
 
 .nota small {
   color: #6c757d;
 }
 
-.nota button {
+.excluir {
   display: inline-flex;
   padding: 2px;
   border: 0;

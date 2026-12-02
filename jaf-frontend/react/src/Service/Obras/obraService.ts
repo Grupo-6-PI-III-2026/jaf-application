@@ -11,6 +11,8 @@ export interface Obra {
   dtInicio: string;
   dtTerminoPrevisto: string;
   versao?: number;
+  /** URL temporária da foto da obra; ausente/nula usa a imagem padrão. */
+  fotoUrl?: string | null;
 }
 
 export interface ObraAtualizarParcialDto {
@@ -40,6 +42,7 @@ export interface ObraResumo {
   responsavel?: { id: number; nome: string } | null;
   // Só vem para ADMIN; ausente significa que o total não está disponível.
   totalGasto?: number | null;
+  fotoUrl?: string | null;
 }
 
 export interface PessoaDaObra {
@@ -86,5 +89,19 @@ export const obraService = {
 
   deletar: async (id: number): Promise<void> => {
     await api.delete(`/obras/${id}`);
+  },
+
+  enviarFoto: async (id: number, arquivo: File): Promise<Obra> => {
+    const formData = new FormData();
+    formData.append("arquivo", arquivo);
+    const response = await api.post<Obra>(`/obras/${id}/foto`, formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    return response.data;
+  },
+
+  removerFoto: async (id: number): Promise<Obra> => {
+    const response = await api.delete<Obra>(`/obras/${id}/foto`);
+    return response.data;
   },
 };

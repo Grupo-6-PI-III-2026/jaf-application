@@ -1,15 +1,18 @@
-import { useEffect, useRef, useState } from "react";
-import { FileText, Calendar, User, DollarSign, ChevronDown } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { FileText, Calendar, User, DollarSign, ChevronDown, ImagePlus } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import styles from "./NovaObra.module.css";
-import { obraService } from "../../../Service/Obras/obraService";
+import { obraService, type Obra } from "../../../Service/Obras/obraService";
 import { funcionarioService, type FuncionarioAlocavel } from "../../../Service/Funcionarios/funcionarioService";
-import { dataValida, valorDecimal } from "../../../Utils/financeiro";
+import { dataValida } from "../../../Utils/financeiro";
 import { tratarErroApi } from "../../../Utils/erro";
 import { validarTituloObra } from "../../../Utils/validacao";
 import { useChaveIdempotencia } from "../../../Utils/idempotencia";
 import { useAuthz } from "../../../Hooks/useAuthz";
+import { useCurrencyMask } from "../../../Hooks/useCurrencyMask";
+import ImagemComPadrao from "../../../Components/ImagemComPadrao/ImagemComPadrao";
+import { FOTO_MAX_BYTES, IMAGEM_OBRA_PADRAO, TIPOS_FOTO_ACEITOS } from "../../../Constants/imagens";
 
 interface ErrosFormulario {
   nomeObra?: string;
@@ -17,6 +20,7 @@ interface ErrosFormulario {
   dataInicio?: string;
   dataFim?: string;
   orcamento?: string;
+  foto?: string;
 }
 
 const STATUS_OPCOES = [
@@ -25,26 +29,6 @@ const STATUS_OPCOES = [
   { label: "Concluída", value: "CONCLUIDA" },
   { label: "Cancelada", value: "CANCELADA" },
 ];
-
-function formatarOrcamento(entrada: string): string {
-  const texto = entrada.replace(/[^\d.,]/g, "");
-  if (!texto) return "";
-
-  const virgula = texto.indexOf(",");
-  const pontos = texto.match(/\./g)?.length ?? 0;
-  const ultimoPonto = texto.lastIndexOf(".");
-  const pontoDecimal = virgula < 0 && pontos === 1 && texto.length - ultimoPonto - 1 <= 2;
-  const separadorDecimal = virgula >= 0 ? virgula : pontoDecimal ? ultimoPonto : -1;
-  const inteiros = texto.slice(0, separadorDecimal < 0 ? texto.length : separadorDecimal).replace(/\D/g, "");
-  const fracao = separadorDecimal < 0
-    ? ""
-    : texto.slice(separadorDecimal + 1).replace(/\D/g, "").slice(0, 2);
-  const parteInteira = (inteiros || (separadorDecimal >= 0 ? "0" : "")).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-
-  return separadorDecimal < 0
-    ? parteInteira
-    : `${parteInteira},${fracao}`;
-}
 
 export default function NovaObra() {
   const navigate = useNavigate();
@@ -63,7 +47,29 @@ export default function NovaObra() {
   const [responsavelId, setResponsavelId] = useState("");
   const [dataInicio, setDataInicio] = useState("");
   const [dataFim, setDataFim] = useState("");
-  const [orcamento, setOrcamento] = useState("");
+  const { value: orcamento, getNumericValue: getOrcamentoValue, setValue: setOrcamento } = useCurrencyMask();
+  const [foto, setFoto] = useState<File | null>(null);
+  const previewFoto = useMemo(() => (foto ? URL.createObjectURL(foto) : null), [foto]);
+
+  useEffect(() => () => { if (previewFoto) URL.revokeObjectURL(previewFoto); }, [previewFoto]);
+
+  const selecionarFoto = (arquivo: File | null) => {
+    if (arquivo && (!TIPOS_FOTO_ACEITOS.split(",").includes(arquivo.type) || arquivo.size > FOTO_MAX_BYTES)) {
+      setErrors((atual) => ({ ...atual, foto: "Envie uma imagem JPG, PNG, WEBP ou GIF de até 5 MB." }));
+      return;
+    }
+    setErrors((atual) => ({ ...atual, foto: undefined }));
+    setFoto(arquivo);
+  };
+
+  const enviarFoto = async (obraCriada: Obra) => {
+    if (!foto) return;
+    try {
+      await obraService.enviarFoto(obraCriada.id, foto);
+    } catch {
+      toast.warning(`Não foi possível enviar a foto da obra "${obraCriada.titulo}". Você pode adicioná-la ao editar a obra.`);
+    }
+  };
 
   useEffect(() => {
     // A lista só é necessária para alocar; CRIAR_ALOCACAO também autoriza a consulta na API.
@@ -93,7 +99,7 @@ export default function NovaObra() {
     else if (inicioValido && dataFim < dataInicio) {
       nextErrors.dataFim = "A data de término não pode ser anterior à data de início.";
     }
-    if (valorDecimal(orcamento) === null) {
+    if (getOrcamentoValue() === null || getOrcamentoValue()! <= 0) {
       nextErrors.orcamento = "Informe um orçamento positivo com até duas casas decimais.";
     }
     if (podeAlocar && !funcionarios.some((funcionario) => String(funcionario.id) === responsavelId)) {
@@ -111,15 +117,18 @@ export default function NovaObra() {
     setIsLoading(true);
 
     try {
+      // O responsável é alocado pelo backend na mesma transação da criação (sem segunda chamada).
       const obraCriada = await obraService.criar({
         titulo: nomeObra.trim(),
-        orcamento: String(valorDecimal(orcamento)),
+        orcamento: String(getOrcamentoValue()),
         status,
         dtInicio: dataInicio,
         dtTerminoPrevisto: dataFim,
         responsavelId: podeAlocar ? Number(responsavelId) : undefined,
       }, chaveIdempotencia.atual());
       chaveIdempotencia.renovar();
+      // A foto vai depois da obra existir; se falhar, a obra continua criada e a foto pode ser enviada na edição.
+      await enviarFoto(obraCriada);
       if (podeAlocar) {
         toast.success(`Obra "${obraCriada.titulo}" criada com sucesso!`);
       } else {
@@ -227,11 +236,32 @@ export default function NovaObra() {
                 <div className={styles.caixaCampo}>
                   <span className={styles.prefixoMoeda} aria-hidden="true">R$</span>
                   <input id="orcamento-obra" type="text" inputMode="decimal" placeholder="0,00" value={orcamento}
-                    onChange={(e) => setOrcamento(formatarOrcamento(e.target.value))} className={styles.campo} disabled={isLoading}
+                    onChange={(e) => setOrcamento(e.target.value)} className={styles.campo} disabled={isLoading} maxLength={20}
                     aria-invalid={!!errors.orcamento} aria-describedby={`info-orcamento${errors.orcamento ? " erro-orcamento-obra" : ""}`} />
                 </div>
                 {errors.orcamento && <span id="erro-orcamento-obra" role="alert" className={styles.errorText}>{errors.orcamento}</span>}
                 <p id="info-orcamento" className={styles.infoTexto}>Orçamento planejado não é dinheiro recebido. O total recebido começa em zero e deve ser atualizado no financeiro da obra.</p>
+              </div>
+            </section>
+            <section className={styles.card} aria-labelledby="foto-obra">
+              <div className={styles.cardHeader}>
+                <ImagePlus size={20} className={styles.iconeCard} aria-hidden="true" />
+                <h2 id="foto-obra" className={styles.cardTitulo}>Foto da obra</h2>
+              </div>
+              <div className={styles.cardBody}>
+                <ImagemComPadrao src={previewFoto} padrao={IMAGEM_OBRA_PADRAO} alt="Pré-visualização da foto da obra" className={styles.previewFoto} />
+                <label className={styles.areaUpload}>
+                  <input type="file" accept={TIPOS_FOTO_ACEITOS} className={styles.inputArquivo} disabled={isLoading}
+                    aria-label="FOTO DA OBRA" aria-describedby={`info-foto${errors.foto ? " erro-foto-obra" : ""}`}
+                    onChange={(e) => { selecionarFoto(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+                  <span className={styles.uploadConteudo}>
+                    <span className={styles.uploadTexto}>{foto ? foto.name : "Escolher imagem"}</span>
+                    <span className={styles.uploadSubtexto}>JPG, PNG, WEBP ou GIF até 5 MB</span>
+                  </span>
+                </label>
+                {foto && <button type="button" className={styles.botaoSelecionarArquivos} onClick={() => setFoto(null)} disabled={isLoading}>Usar imagem padrão</button>}
+                {errors.foto && <span id="erro-foto-obra" role="alert" className={styles.errorText}>{errors.foto}</span>}
+                <p id="info-foto" className={styles.infoTexto}>Opcional. Sem foto, a obra exibe a imagem padrão.</p>
               </div>
             </section>
             <div className={styles.card}>

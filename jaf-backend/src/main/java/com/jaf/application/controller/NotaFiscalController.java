@@ -1,12 +1,14 @@
 package com.jaf.application.controller;
 
 import com.jaf.application.dto.NotaFiscalResponse;
-import com.jaf.application.model.NotaFiscal;
 import com.jaf.application.service.NotaFiscalService;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
-import jakarta.validation.constraints.*;
-import org.springframework.core.io.InputStreamResource;
-import org.springframework.http.*;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -32,20 +34,24 @@ public class NotaFiscalController {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.anexar(gastoId, arquivo, numero, cnpjEmitente, valor, dataEmissao));
     }
 
+    /** Anexa como nota o arquivo já enviado na leitura por OCR (sem novo upload). */
+    @PostMapping("/gastos/{gastoId}/notas-fiscais/ocr")
+    @PreAuthorize("hasAnyAuthority('CRIAR_GASTO','EDITAR_GASTO')")
+    public ResponseEntity<NotaFiscalResponse> anexarDoOcr(@PathVariable Long gastoId,
+                                                          @Valid @RequestBody NotaDoOcrRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.anexarDoOcr(gastoId, request.ocrJobId(),
+                request.numero(), request.cnpjEmitente(), request.valor(), request.dataEmissao()));
+    }
+
     @GetMapping("/gastos/{gastoId}/notas-fiscais")
     @PreAuthorize("hasAuthority('VISUALIZAR_GASTOS')")
     public List<NotaFiscalResponse> listar(@PathVariable Long gastoId) { return service.listar(gastoId); }
 
-    @GetMapping("/notas-fiscais/{id}/arquivo")
+    /** URL temporária do arquivo; o navegador abre direto do armazenamento (S3 ou rota local assinada). */
+    @GetMapping("/notas-fiscais/{id}/url")
     @PreAuthorize("hasAuthority('VISUALIZAR_GASTOS')")
-    public ResponseEntity<InputStreamResource> arquivo(@PathVariable Long id) {
-        NotaFiscal nota = service.download(id);
-        return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(nota.getContentType()))
-                .contentLength(nota.getTamanhoBytes())
-                .header(HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment().filename(nota.getArquivoNome()).build().toString())
-                .body(new InputStreamResource(service.abrirArquivo(nota)));
+    public UrlArquivo url(@PathVariable Long id) {
+        return new UrlArquivo(service.url(id));
     }
 
     @DeleteMapping("/notas-fiscais/{id}")
@@ -54,4 +60,12 @@ public class NotaFiscalController {
         service.deletar(id);
         return ResponseEntity.noContent().build();
     }
+
+    public record NotaDoOcrRequest(@NotBlank @Size(max = 36) String ocrJobId,
+                                   @Size(max = 60) String numero,
+                                   @Size(max = 18) String cnpjEmitente,
+                                   BigDecimal valor,
+                                   LocalDate dataEmissao) {}
+
+    public record UrlArquivo(String url) {}
 }

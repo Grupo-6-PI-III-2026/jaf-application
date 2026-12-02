@@ -1,0 +1,291 @@
+.registro {
+  display: flex;
+  flex-direction: column;
+}
+
+.aviso {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 20px;
+  background: #fffbeb;
+  border-bottom: 1px solid #fde68a;
+  color: #7a5300;
+  font-size: 13px;
+}
+
+.aviso svg {
+  flex-shrink: 0;
+}
+
+.barra {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 20px;
+  border-bottom: 1px solid #e9ecef;
+}
+
+.resumo,
+.dica {
+  margin: 0;
+  color: #6c757d;
+  font-size: 13px;
+}
+
+.dica strong {
+  color: #333;
+}
+
+.textosBarra {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.botaoMassa {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 18px;
+  border: 1px solid #ffc107;
+  border-radius: 8px;
+  background: #ffc107;
+  color: #2d2d2d;
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.botaoMassa:hover {
+  background: #ffca2c;
+}
+
+.lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.linha {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto 36px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid #e9ecef;
+}
+
+.linha:last-child {
+  border-bottom: none;
+}
+
+.linha:hover {
+  background: #f8f9fa;
+}
+
+.pessoa {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pessoa strong {
+  display: block;
+  color: #333;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pessoa small {
+  display: block;
+  color: #6c757d;
+  font-size: 12px;
+}
+
+.avatar {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff4cc;
+  color: #7a5300;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.situacao {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.tagPendente,
+.tagNeutra {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tagPendente {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.tagNeutra {
+  background: #f2f4f7;
+  color: #475467;
+}
+
+.escolha {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid #e9ecef;
+  border-radius: 10px;
+  background: #f8f9fa;
+}
+
+.escolha button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #6c757d;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.escolha button:hover:not(:disabled) {
+  background: #fff;
+  color: #333;
+}
+
+.escolha button:focus-visible,
+.botaoMassa:focus-visible,
+.limpar:focus-visible {
+  outline: 2px solid #ffc107;
+  outline-offset: 2px;
+}
+
+.escolha button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.escolha .ativoPresente,
+.escolha .ativoPresente:hover:not(:disabled) {
+  background: #16a34a;
+  color: #fff;
+}
+
+.escolha .ativoFalta,
+.escolha .ativoFalta:hover:not(:disabled) {
+  background: #dc2626;
+  color: #fff;
+}
+
+/* Registro existente sem permissão de alteração: continua legível. */
+.escolha .ativoPresente:disabled,
+.escolha .ativoFalta:disabled {
+  opacity: 0.8;
+}
+
+.limpar {
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #e9ecef;
+  border-radius: 8px;
+  background: #fff;
+  color: #6c757d;
+  cursor: pointer;
+}
+
+.limpar:hover {
+  border-color: #b42318;
+  color: #b42318;
+}
+
+.limparEspaco {
+  width: 36px;
+}
+
+.vazio {
+  padding: 42px 20px;
+  color: #6c757d;
+  text-align: center;
+}
+
+.vazio a {
+  color: #7a5300;
+  font-weight: 700;
+}
+
+@media (max-width: 767.98px) {
+  .linha {
+    grid-template-columns: minmax(0, 1fr) 36px;
+    padding: 12px 16px;
+  }
+
+  .situacao {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: flex-start;
+  }
+
+  .situacao:empty {
+    display: none;
+  }
+
+  .escolha {
+    grid-column: 1 / 2;
+    grid-row: 3;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .escolha button {
+    justify-content: center;
+    min-height: 40px;
+  }
+
+  .limpar,
+  .limparEspaco {
+    grid-column: 2;
+    grid-row: 3;
+  }
+
+  .pessoa {
+    grid-column: 1 / -1;
+  }
+
+  .barra,
+  .aviso {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .botaoMassa {
+    width: 100%;
+    justify-content: center;
+    min-height: 44px;
+  }
+}

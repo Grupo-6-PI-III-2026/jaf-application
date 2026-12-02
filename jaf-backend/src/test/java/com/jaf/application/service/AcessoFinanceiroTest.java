@@ -68,7 +68,19 @@ class AcessoFinanceiroTest {
         var admin = mapper.readTree(mapper.writeValueAsString(com.jaf.application.dto.ObraResponse.de(obra, true)));
         assertEquals("99999", admin.get("orcamento").asText());
         assertTrue(admin.has("totalRecebido"));
-    }    @Test void saldoUsaRecebidoNaoOrcamentoNemParcelasEmDuplicidade() {
+    }
+    @Test void jsonExpoeUrlDaFotoMasNuncaAsChavesDosArquivos() throws Exception {
+        var mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        var obra = new Obra(); obra.setId(1L); obra.setTitulo("Obra"); obra.setFotoChave("obras/x.png");
+        var pessoa = new Funcionario(); pessoa.setId(2L); pessoa.setFotoChave("perfil/y.png");
+        var gasto = new Gasto(); gasto.setObra(obra); gasto.setFuncionario(pessoa); gasto.setValor(BigDecimal.TEN);
+        var obraJson = mapper.writeValueAsString(com.jaf.application.dto.ObraResponse.de(obra, false, "https://armazenamento/assinada"));
+        var json = obraJson + mapper.writeValueAsString(com.jaf.application.dto.GastoResponse.de(gasto, false))
+                + mapper.writeValueAsString(obra) + mapper.writeValueAsString(pessoa);
+        assertEquals("https://armazenamento/assinada", mapper.readTree(obraJson).get("fotoUrl").asText());
+        assertFalse(json.contains("obras/x.png")); assertFalse(json.contains("perfil/y.png"));
+    }
+    @Test void saldoUsaRecebidoNaoOrcamentoNemParcelasEmDuplicidade() {
         usuario.setCargoGlobal(Cargo.ADMIN);
         var obra = new Obra(); obra.setId(1L); obra.setOrcamento("9999");
         var gasto = new Gasto(); gasto.setValor(new BigDecimal("70.00"));

@@ -5,17 +5,21 @@ import DetalhamentoObras from "./DetalhamentoObras";
 import { obraService } from "../../Service/Obras/obraService";
 import { gastoService } from "../../Service/Gastos/gastoService";
 import { alocacaoService } from "../../Service/Alocacoes/alocacaoService";
+import { ocrService } from "../../Service/Gastos/ocrService";
+import { notaFiscalService } from "../../Service/NotasFiscais/notaFiscalService";
 import { validarSessao } from "../../test/authorization";
 import { toast } from "sonner";
 import { DialogProvider } from "../../Components/Feedback/DialogProvider";
 
 vi.mock("../../Service/Obras/obraService", () => ({ obraService: { buscarPorId: vi.fn(), listar: vi.fn(), atualizar: vi.fn(), atualizarParcial: vi.fn(), listarPessoas: vi.fn(), deletar: vi.fn() } }));
 vi.mock("../../Service/Gastos/gastoService", () => ({ gastoService: { listarPaginado: vi.fn(), criar: vi.fn(), atualizar: vi.fn(), deletar: vi.fn() } }));
+vi.mock("../../Service/Gastos/ocrService", () => ({ ocrService: { processarNotaFiscal: vi.fn() } }));
+vi.mock("../../Service/NotasFiscais/notaFiscalService", () => ({ notaFiscalService: { listar: vi.fn(), anexar: vi.fn(), anexarDoOcr: vi.fn(), obterUrl: vi.fn(), deletar: vi.fn() } }));
 vi.mock("../../Service/Alocacoes/alocacaoService", () => ({ alocacaoService: { listarPorObra: vi.fn() } }));
 vi.mock("../../Components/Financeiro/FinanceiroObra", () => ({ default: () => <div>Financeiro restrito</div> }));
 vi.mock("../../Components/Financeiro/ResumoReembolsos", () => ({ default: () => <div>Resumo por pessoa</div> }));
 vi.mock("../../Components/Responsive/Responsive", () => ({ Responsive: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 const funcionario = { id: 2, nome: "Pessoa A", email: "", cargoGlobal: "ENGENHEIRO", fotoUrl: null };
 const obra = { id: 1, titulo: "Obra de teste", status: "EM_ANDAMENTO", dtInicio: "2020-01-01", dtTerminoPrevisto: "2030-01-01" };
 const gasto = { id: 4, descricao: "Nota fiscal paga", categoria: "MATERIAL", metodoPagamento: "REEMBOLSO", etapa: "ETAPA 1", valor: 100, dtGasto: "2020-01-01", funcionario, obra, statusReembolso: "PAGO" as const, saldoPendente: 0 };
@@ -36,6 +40,7 @@ beforeEach(() => {
   vi.mocked(alocacaoService.listarPorObra).mockResolvedValue([{ id: 3, funcionario, obra, cargo: "ENGENHEIRO" }]);
   vi.mocked(gastoService.criar).mockResolvedValue(gasto);
   vi.mocked(gastoService.atualizar).mockResolvedValue(gasto);
+  vi.mocked(notaFiscalService.listar).mockResolvedValue([]);
 });
 describe("notinhas na obra", () => {
   it("mantém donos históricos no filtro pessoa mesmo sem alocação e sem resultados filtrados", async () => {
@@ -146,5 +151,73 @@ describe("notinhas na obra", () => {
     vi.mocked(obraService.listar).mockResolvedValue([]);
     render(<DialogProvider><MemoryRouter><DetalhamentoObras /></MemoryRouter></DialogProvider>);
     expect(await screen.findByText("Obra não encontrada.")).toBeInTheDocument();
+  });
+});
+
+describe("notas fiscais dos gastos", () => {
+  const nota = new File(["%PDF-1.7"], "nota.pdf", { type: "application/pdf" });
+  const notaSalva = { id: 11, numero: "123", cnpjEmitente: null, valor: null, dataEmissao: null, nomeArquivo: "nota.pdf" };
+
+  async function abrirNovoGasto() {
+    abrir(); await screen.findByText("Gastos");
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar gasto" }));
+    fireEvent.change(screen.getByLabelText("Escolher arquivo"), { target: { files: [nota] } });
+  }
+
+  it("com a leitura do OCR concluída, a nota vira registro do gasto sem novo upload", async () => {
+    vi.mocked(ocrService.processarNotaFiscal).mockResolvedValue({ jobId: "job-9", status: "CONCLUIDO", sucesso: true, mensagem: "Lida", valor: 50 });
+    vi.mocked(notaFiscalService.anexarDoOcr).mockResolvedValue(notaSalva);
+    await abrirNovoGasto();
+    fireEvent.click(screen.getByRole("button", { name: "Extrair campos" }));
+    await waitFor(() => expect(screen.getByLabelText("Valor")).toHaveValue("50,00"));
+    fireEvent.change(screen.getByLabelText("Descrição"), { target: { value: "Cimento" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar gasto" }));
+    await waitFor(() => expect(notaFiscalService.anexarDoOcr).toHaveBeenCalledWith(4, "job-9", expect.anything()));
+    expect(notaFiscalService.anexar).not.toHaveBeenCalled();
+    expect(gastoService.criar).not.toHaveBeenCalledWith(expect.objectContaining({ ocrJobId: expect.anything() }), expect.anything());
+  });
+
+  it("sem OCR, envia o arquivo como nota do gasto recém-criado", async () => {
+    vi.mocked(notaFiscalService.anexar).mockResolvedValue(notaSalva);
+    await abrirNovoGasto();
+    fireEvent.change(screen.getByLabelText("Descrição"), { target: { value: "Cimento" } });
+    fireEvent.change(screen.getByLabelText("Valor"), { target: { value: "10,00" } });
+    fireEvent.change(screen.getByLabelText("Número (opcional)"), { target: { value: "123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar gasto" }));
+    await waitFor(() => expect(notaFiscalService.anexar).toHaveBeenCalledWith(4, nota, expect.objectContaining({ numero: "123" })));
+    expect(notaFiscalService.anexarDoOcr).not.toHaveBeenCalled();
+  });
+
+  it("se a nota for recusada (ex.: já está em outro gasto), o gasto fica salvo e o motivo aparece", async () => {
+    vi.mocked(notaFiscalService.anexar).mockRejectedValue({
+      isAxiosError: true, response: { status: 409, data: { message: "Esta nota fiscal já está anexada a outro gasto. Cada nota pertence a um único gasto." } },
+    });
+    await abrirNovoGasto();
+    fireEvent.change(screen.getByLabelText("Descrição"), { target: { value: "Cimento" } });
+    fireEvent.change(screen.getByLabelText("Valor"), { target: { value: "10,00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar gasto" }));
+    expect(await screen.findByText(/já está anexada a outro gasto/)).toBeInTheDocument();
+    expect(toast.warning).toHaveBeenCalledWith("Gasto salvo. Não foi possível anexar a nota fiscal.");
+    expect(screen.getByRole("heading", { name: "Editar gasto" })).toBeInTheDocument();
+  });
+
+  it("abre a nota anexada em nova aba com a URL temporária", async () => {
+    vi.mocked(notaFiscalService.listar).mockResolvedValue([notaSalva]);
+    vi.mocked(notaFiscalService.obterUrl).mockResolvedValue("https://bucket/nota.pdf?assinatura");
+    const aba = { opener: {} as unknown, location: { href: "" }, close: vi.fn() };
+    const open = vi.spyOn(window, "open").mockReturnValue(aba as unknown as Window);
+    abrir();
+    fireEvent.click((await screen.findAllByRole("button", { name: "nota.pdf" }))[0]);
+    await waitFor(() => expect(aba.location.href).toBe("https://bucket/nota.pdf?assinatura"));
+    expect(aba.opener).toBeNull();
+    expect(notaFiscalService.obterUrl).toHaveBeenCalledWith(11);
+    open.mockRestore();
+  });
+
+  it("gasto sem nota mostra só o traço, sem botão de abrir", async () => {
+    abrir(); await screen.findAllByText("Nota fiscal paga");
+    await waitFor(() => expect(notaFiscalService.listar).toHaveBeenCalledWith(4));
+    expect(screen.getByTitle("Sem nota fiscal")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "nota.pdf" })).not.toBeInTheDocument();
   });
 });

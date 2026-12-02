@@ -2,13 +2,16 @@ import { BarChart3, FileText, Pencil, MapPin, Plus } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import styles from "./CardObra.module.css";
 import { useAuthz } from "../../Hooks/useAuthz";
+import ImagemComPadrao from "../ImagemComPadrao/ImagemComPadrao";
+import { IMAGEM_OBRA_PADRAO } from "../../Constants/imagens";
 
 type Props = {
   id?: number;
   nome: string;
   status: string;
   valor: number | null;
-  imagem: string;
+  /** URL temporária da foto; sem foto, usa a imagem padrão de obra. */
+  imagem?: string | null;
   responsavelNome?: string;
   responsavelCargo?: string;
 };
@@ -40,7 +43,7 @@ export default function CardObra({ id, nome, status, valor, imagem, responsavelN
 
       {/* IMAGEM */}
       <div className={styles.imagemWrapper}>
-        <img src={imagem} alt={nome} />
+        <ImagemComPadrao src={imagem} padrao={IMAGEM_OBRA_PADRAO} alt={nome} />
       </div>
 
       {/* CONTEÚDO */}

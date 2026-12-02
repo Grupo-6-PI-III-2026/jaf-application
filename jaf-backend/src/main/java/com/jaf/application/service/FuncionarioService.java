@@ -1,5 +1,7 @@
 package com.jaf.application.service;
 
+import com.jaf.application.armazenamento.ArquivoService;
+import com.jaf.application.armazenamento.TipoArquivo;
 import com.jaf.application.dto.AlterarSenhaDto;
 import com.jaf.application.dto.FuncionarioAlocavelDto;
 import com.jaf.application.dto.FuncionarioDto;
@@ -26,12 +28,16 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.regex.Pattern;
 
 @Service
 public class FuncionarioService {
     private static final Logger logger = LoggerFactory.getLogger(FuncionarioService.class);
+    private static final long FOTO_MAX_BYTES = 5L * 1024L * 1024L;
+    private static final Pattern AVATAR_PADRAO = Pattern.compile("^/assets/Geral/avatar-[a-z]+\\.svg$");
     private static final String MENSAGEM_REGISTROS_VINCULADOS =
             "Não é possível excluir este usuário pois existem registros vinculados a ele. "
                     + "Caso queira desativá-lo, utilize a opção de inativar usuário.";
@@ -47,13 +53,15 @@ public class FuncionarioService {
     private final GastoRepository gastoRepository;
     private final RelatorioRepository relatorioRepository;
     private final FuncionarioPermissaoRepository funcionarioPermissaoRepository;
+    private final ArquivoService arquivos;
 
     @Autowired
     public FuncionarioService(PasswordEncoder passwordEncoder, FuncionarioRepository funcionarioRepository,
                               AcessoObraService acesso, AlocacaoObraRepository alocacaoObraRepository,
                               PresencaRepository presencaRepository, GastoRepository gastoRepository,
                               RelatorioRepository relatorioRepository,
-                              FuncionarioPermissaoRepository funcionarioPermissaoRepository) {
+                              FuncionarioPermissaoRepository funcionarioPermissaoRepository,
+                              ArquivoService arquivos) {
         this.passwordEncoder = passwordEncoder;
         this.funcionarioRepository = funcionarioRepository;
         this.acesso = acesso;
@@ -62,6 +70,7 @@ public class FuncionarioService {
         this.gastoRepository = gastoRepository;
         this.relatorioRepository = relatorioRepository;
         this.funcionarioPermissaoRepository = funcionarioPermissaoRepository;
+        this.arquivos = arquivos;
     }
 
     @Deprecated
@@ -71,9 +80,19 @@ public class FuncionarioService {
                               AcessoObraService acesso, AlocacaoObraRepository alocacaoObraRepository,
                               PresencaRepository presencaRepository, GastoRepository gastoRepository,
                               RelatorioRepository relatorioRepository,
-                              FuncionarioPermissaoRepository funcionarioPermissaoRepository) {
+                              FuncionarioPermissaoRepository funcionarioPermissaoRepository,
+                              ArquivoService arquivos) {
         this(passwordEncoder, funcionarioRepository, acesso, alocacaoObraRepository, presencaRepository,
-                gastoRepository, relatorioRepository, funcionarioPermissaoRepository);
+                gastoRepository, relatorioRepository, funcionarioPermissaoRepository, arquivos);
+    }
+
+    /** Resposta com a URL temporária da foto enviada (quando houver), nunca a chave interna do arquivo. */
+    public FuncionarioResponseDto paraResposta(Funcionario funcionario) {
+        FuncionarioResponseDto resposta = new FuncionarioResponseDto(funcionario);
+        if (funcionario.getFotoChave() != null) {
+            resposta.setFotoUrl(arquivos.gerarUrl(funcionario.getFotoChave()));
+        }
+        return resposta;
     }
 
     public FuncionarioResponseDto criar(FuncionarioDto dto) {
@@ -95,7 +114,7 @@ public class FuncionarioService {
 
         Funcionario salvo = funcionarioRepository.save(novoFuncionario);
         logger.info("Funcionário criado com sucesso: ID={}, Email={}", salvo.getId(), salvo.getEmail());
-        return new FuncionarioResponseDto(salvo);
+        return paraResposta(salvo);
     }
 
     public Funcionario buscarPorEmail(String email) {
@@ -118,7 +137,7 @@ public class FuncionarioService {
     public FuncionarioResponseDto buscarPorId(Long id) {
         Funcionario funcionario = funcionarioRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Usuário não encontrado."));
-        return new FuncionarioResponseDto(funcionario);
+        return paraResposta(funcionario);
     }
 
     public FuncionarioResponseDto atualizar(Long id, FuncionarioUpdateRequest dto) {
@@ -136,7 +155,7 @@ public class FuncionarioService {
         existente.setEmail(emailNormalizado);
         existente.setCargoGlobal(dto.getCargo());
 
-        return new FuncionarioResponseDto(funcionarioRepository.save(existente));
+        return paraResposta(funcionarioRepository.save(existente));
     }
 
     public FuncionarioResponseDto atualizar(Long id, FuncionarioDto dto) {
@@ -157,6 +176,11 @@ public class FuncionarioService {
         String nome = dto.getNome().trim();
         String email = dto.getEmail().trim().toLowerCase();
         String fotoUrl = dto.getFotoUrl() == null || dto.getFotoUrl().isBlank() ? null : dto.getFotoUrl().trim();
+        boolean avatarPadrao = fotoUrl != null && AVATAR_PADRAO.matcher(fotoUrl).matches();
+        // Qualquer outro valor só é aceito como "manter a foto enviada"; URLs externas nunca são gravadas.
+        if (fotoUrl != null && !avatarPadrao && existente.getFotoChave() == null) {
+            throw new BadRequest("Envie a foto pelo upload ou escolha um dos avatares disponíveis.");
+        }
 
         if (!email.equalsIgnoreCase(existente.getEmail())) {
             funcionarioRepository.findByEmailIgnoreCase(email)
@@ -168,10 +192,26 @@ public class FuncionarioService {
 
         existente.setNome(nome);
         existente.setEmail(email);
-        existente.setFotoUrl(fotoUrl);
+        String fotoRemovida = null;
+        if (fotoUrl == null || avatarPadrao) {
+            fotoRemovida = existente.getFotoChave();
+            existente.setFotoChave(null);
+            existente.setFotoUrl(fotoUrl);
+        }
 
         Funcionario salvo = funcionarioRepository.save(existente);
-        return new FuncionarioResponseDto(salvo);
+        arquivos.removerAposCommit(fotoRemovida);
+        return paraResposta(salvo);
+    }
+
+    public String atualizarFoto(String email, MultipartFile arquivo) {
+        Funcionario existente = buscarPorEmail(email);
+        String anterior = existente.getFotoChave();
+        existente.setFotoChave(arquivos.armazenar(arquivo, "perfil", TipoArquivo.IMAGENS, FOTO_MAX_BYTES));
+        existente.setFotoUrl(null);
+        Funcionario salvo = funcionarioRepository.save(existente);
+        arquivos.removerAposCommit(anterior);
+        return arquivos.gerarUrl(salvo.getFotoChave());
     }
 
     public void alterarSenha(String email, AlterarSenhaDto dto) {
@@ -201,6 +241,7 @@ public class FuncionarioService {
         if (!passwordEncoder.matches(senhaAtual, existente.getSenha())) {
             throw new BadRequest("Senha atual incorreta.");
         }
+        // Conta desativada mantém a foto: o histórico continua mostrando quem fez cada registro.
         desativar(existente);
     }
 
@@ -226,7 +267,7 @@ public class FuncionarioService {
         existente.setAtivo(ativo);
         existente.setDesativadoEm(ativo ? null : java.time.LocalDateTime.now());
         existente.setTokenVersion(existente.getTokenVersion() + 1);
-        FuncionarioResponseDto resposta = new FuncionarioResponseDto(funcionarioRepository.save(existente));
+        FuncionarioResponseDto resposta = paraResposta(funcionarioRepository.save(existente));
         AuditLog.registrar(ativo ? "FUNCIONARIO_REATIVADO" : "FUNCIONARIO_INATIVADO", "Funcionario", id,
                 "ativo=" + estavaAtivo, "ativo=" + ativo);
         return resposta;
@@ -265,6 +306,7 @@ public class FuncionarioService {
         } catch (DataIntegrityViolationException e) {
             throw new Conflict(mensagemConflito);
         }
+        arquivos.removerAposCommit(funcionario.getFotoChave());
     }
 
     public FuncionarioResponseDto atualizarCargo(Long id, String novoCargo) {
@@ -283,7 +325,7 @@ public class FuncionarioService {
 
         com.jaf.application.enums.Cargo cargoAnterior = existente.getCargoGlobal();
         existente.setCargoGlobal(cargo);
-        FuncionarioResponseDto resposta = new FuncionarioResponseDto(funcionarioRepository.save(existente));
+        FuncionarioResponseDto resposta = paraResposta(funcionarioRepository.save(existente));
         AuditLog.registrar("CARGO_ALTERADO", "Funcionario", id, "cargo=" + cargoAnterior, "cargo=" + cargo);
         return resposta;
     }
