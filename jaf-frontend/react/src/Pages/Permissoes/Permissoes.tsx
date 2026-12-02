@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Shield,
-  Search,
   Save,
   ChevronDown,
   Pickaxe,
@@ -126,7 +125,6 @@ export default function Permissoes() {
   const { user: usuarioAtual } = useUser();
   const [funcionarios, setFuncionarios] = useState<FuncionarioPermissoes[]>([]);
   const [selectedUser, setSelectedUser] = useState<FuncionarioPermissoes | null>(null);
-  const [busca, setBusca] = useState("");
   // null enquanto a matriz padrão não chegou do servidor: não existe cópia local para usar no lugar.
   const [permissoesPorCargo, setPermissoesPorCargo] = useState<Partial<Record<Cargo, string[]>> | null>(null);
   const [erroMatriz, setErroMatriz] = useState(false);
@@ -271,15 +269,6 @@ export default function Permissoes() {
     }
   };
 
-  const funcionariosFiltrados = funcionarios.filter((funcionario) => {
-    const termo = busca.toLowerCase();
-    return (
-      !termo ||
-      funcionario.nome.toLowerCase().includes(termo) ||
-      funcionario.email.toLowerCase().includes(termo)
-    );
-  });
-
   const handleAlterarStatus = async (ativar: boolean) => {
     if (!selectedUser || isProcessandoUsuario) return;
     const acao = ativar ? "reativar" : "inativar";
@@ -335,21 +324,11 @@ export default function Permissoes() {
         <h2>Perfis de acesso</h2>
         <p>Admin, responsável administrativo e engenheiro</p>
 
-        <div className={styles.buscaUsuarios}>
-          <Search />
-          <input
-            type="text"
-            placeholder="Buscar funcionário..."
-            value={busca}
-            onChange={(event) => setBusca(event.target.value)}
-          />
-        </div>
-
         {isLoading ? (
           <div className={styles.loading}>Carregando...</div>
         ) : (
           <div className={styles.cardsUsuarios}>
-          {funcionariosFiltrados.map((user) => (
+          {funcionarios.map((user) => (
             <div
               key={user.id}
               className={`${styles.usuarioCard} ${selectedUser?.id === user.id ? styles.usuarioCardAtivo : ""}`}

@@ -42,40 +42,6 @@
   margin: 0 0 12px;
 }
 
-.buscaUsuarios {
-  position: relative;
-  margin-bottom: 8px;
-}
-
-.buscaUsuarios input {
-  width: 100%;
-  padding: 10px 12px 10px 36px;
-  border-radius: 8px;
-  border: 1px solid #4d4d4d;
-  background-color: #3d3d3d;
-  color: #fff;
-  font-size: 14px;
-  outline: none;
-  transition: border-color 0.2s;
-}
-
-.buscaUsuarios input::placeholder {
-  color: #6c757d;
-}
-
-.buscaUsuarios input:focus {
-  border-color: #ffc107;
-}
-
-.buscaUsuarios svg {
-  position: absolute;
-  left: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: #6c757d;
-  width: 16px;
-  height: 16px;
-}
 
 .usuarioCard {
   display: flex;
