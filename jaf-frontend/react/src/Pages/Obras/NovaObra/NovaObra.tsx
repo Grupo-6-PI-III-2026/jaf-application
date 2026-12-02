@@ -9,7 +9,8 @@ import { alocacaoService } from "../../../Service/Alocacoes/alocacaoService";
 import { funcionarioService } from "../../../Service/Funcionarios/funcionarioService";
 import { authService } from "../../../Service/Auth/Login/authService";
 import type { FuncionarioPermissoes } from "../../../Types/permissoes";
-import { dataValida, erroApi, valorDecimal } from "../../../Utils/financeiro";
+import { dataValida, erroApi } from "../../../Utils/financeiro";
+import { useCurrencyMask } from "../../../Hooks/useCurrencyMask";
 import ImagemComPadrao from "../../../Components/ImagemComPadrao/ImagemComPadrao";
 import { FOTO_MAX_BYTES, IMAGEM_OBRA_PADRAO, TIPOS_FOTO_ACEITOS } from "../../../Constants/imagens";
 
@@ -45,7 +46,7 @@ export default function NovaObra() {
   const [responsavelId, setResponsavelId] = useState("");
   const [dataInicio, setDataInicio] = useState("");
   const [dataFim, setDataFim] = useState("");
-  const [orcamento, setOrcamento] = useState("");
+  const { value: orcamento, getNumericValue: getOrcamentoValue, setValue: setOrcamento } = useCurrencyMask();
   const [foto, setFoto] = useState<File | null>(null);
   const previewFoto = useMemo(() => (foto ? URL.createObjectURL(foto) : null), [foto]);
 
@@ -97,7 +98,7 @@ export default function NovaObra() {
     else if (inicioValido && dataFim < dataInicio) {
       nextErrors.dataFim = "A data de término não pode ser anterior à data de início.";
     }
-    if (valorDecimal(orcamento) === null) {
+    if (getOrcamentoValue() === null || getOrcamentoValue()! <= 0) {
       nextErrors.orcamento = "Informe um orçamento positivo com até duas casas decimais.";
     }
     if (podeAlocar && !funcionarios.some((funcionario) => String(funcionario.id) === responsavelId)) {
@@ -123,7 +124,7 @@ export default function NovaObra() {
       try {
         obraCriada = await obraService.criar({
           titulo: nomeObra.trim(),
-          orcamento: String(valorDecimal(orcamento)),
+          orcamento: String(getOrcamentoValue()),
           status,
           dtInicio: dataInicio,
           dtTerminoPrevisto: dataFim,
@@ -255,7 +256,7 @@ export default function NovaObra() {
                 <div className={styles.caixaCampo}>
                   <DollarSign size={18} className={styles.icone} aria-hidden="true" />
                   <input id="orcamento-obra" type="text" inputMode="decimal" placeholder="0,00" value={orcamento}
-                    onChange={(e) => setOrcamento(e.target.value)} className={styles.campo} disabled={isLoading}
+                    onChange={(e) => setOrcamento(e.target.value)} className={styles.campo} disabled={isLoading} maxLength={20}
                     aria-invalid={!!errors.orcamento} aria-describedby={`info-orcamento${errors.orcamento ? " erro-orcamento-obra" : ""}`} />
                 </div>
                 {errors.orcamento && <span id="erro-orcamento-obra" role="alert" className={styles.errorText}>{errors.orcamento}</span>}

@@ -758,6 +758,13 @@
   padding: 0 12px;
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.modalGrid input[inputMode="decimal"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .modalGrid input:focus-visible,

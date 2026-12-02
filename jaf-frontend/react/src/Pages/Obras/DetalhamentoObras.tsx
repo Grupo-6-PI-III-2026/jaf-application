@@ -32,7 +32,8 @@ import { Responsive } from "../../Components/Responsive/Responsive";
 import FinanceiroObra from "../../Components/Financeiro/FinanceiroObra";
 import ReembolsoModal from "../../Components/Financeiro/ReembolsoModal";
 import ResumoReembolsos from "../../Components/Financeiro/ResumoReembolsos";
-import { dataValida, erroApi, valorDecimal } from "../../Utils/financeiro";
+import { dataValida, erroApi } from "../../Utils/financeiro";
+import { useCurrencyMask } from "../../Hooks/useCurrencyMask";
 import ImagemComPadrao from "../../Components/ImagemComPadrao/ImagemComPadrao";
 import { FOTO_MAX_BYTES, IMAGEM_OBRA_PADRAO, TIPOS_FOTO_ACEITOS } from "../../Constants/imagens";
 
@@ -168,6 +169,8 @@ export default function DetalhamentoObras() {
     dtInicio: dataHoje(),
     dtTerminoPrevisto: dataHoje(),
   });
+  const { value: orcamentoEditavel, getNumericValue: getOrcamentoEditavelValue, setValue: setOrcamentoEditavel } = useCurrencyMask();
+  const { value: valorGasto, getNumericValue: getValorGastoValue, setValue: setValorGasto } = useCurrencyMask();
   const [obra, setObra] = useState<Obra | null>(null);
   const [gastos, setGastos] = useState<Gasto[]>([]);
   const [pessoasHistoricas, setPessoasHistoricas] = useState<Gasto["funcionario"][]>([]);
@@ -203,9 +206,11 @@ export default function DetalhamentoObras() {
         
         setObra(obraData);
         if (!obraData) { setGastos([]); setAlocacoes([]); return; }
+        const orcamentoFormatado = obraData.orcamento ? Number(obraData.orcamento).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
+        setOrcamentoEditavel(orcamentoFormatado);
         setEdicaoObra({
           titulo: obraData.titulo,
-          orcamento: obraData.orcamento ?? "",
+          orcamento: orcamentoFormatado,
           status: obraData.status,
           dtInicio: obraData.dtInicio,
           dtTerminoPrevisto: obraData.dtTerminoPrevisto,
@@ -350,6 +355,7 @@ export default function DetalhamentoObras() {
     if (salvandoGasto || processandoNotaFiscal) return;
     setModalGastoAberto(false);
     setGastoEditando(null);
+    setValorGasto("");
     limparNotaFiscal();
   }
 
@@ -381,8 +387,8 @@ export default function DetalhamentoObras() {
 
     if (!obra) return;
 
-    const orcamento = valorDecimal(edicaoObra.orcamento);
-    if (orcamento === null) {
+    const orcamento = getOrcamentoEditavelValue();
+    if (orcamento === null || orcamento <= 0) {
       toast.error("Informe um orçamento positivo com até duas casas decimais");
       return;
     }
@@ -400,6 +406,8 @@ export default function DetalhamentoObras() {
         dtTerminoPrevisto: edicaoObra.dtTerminoPrevisto,
       });
       setObra(await aplicarFotoObra(obraAtualizada));
+      const orcamentoFormatado = obraAtualizada.orcamento ? Number(obraAtualizada.orcamento).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "";
+      setOrcamentoEditavel(orcamentoFormatado);
       fecharModalEdicao();
       toast.success("Obra atualizada com sucesso");
     } catch (error) {
@@ -418,8 +426,8 @@ export default function DetalhamentoObras() {
       return;
     }
 
-    const valor = valorDecimal(novoGasto.valor);
-    if (valor === null) {
+    const valor = getValorGastoValue();
+    if (valor === null || valor <= 0) {
       toast.error("Informe um valor positivo com até duas casas decimais e dentro do limite seguro");
       return;
     }
@@ -455,6 +463,7 @@ export default function DetalhamentoObras() {
       setRevisaoFinanceira((r) => r + 1);
       setModalGastoAberto(false);
       setGastoEditando(null);
+      setValorGasto("");
       limparNotaFiscal();
       setNovoGasto({
         descricao: "",
@@ -505,6 +514,8 @@ export default function DetalhamentoObras() {
         dtGasto: resultado.dtGasto || gastoAtual.dtGasto,
         metodoPagamento: metodoPagamento || gastoAtual.metodoPagamento,
       }));
+      // O campo Valor exibe e envia o valor da máscara de moeda; sem isto o valor lido da nota não aparecia.
+      if (resultado.valor) setValorGasto(formatarValorInput(resultado.valor));
       setNotaFiscalJobId(resultado.jobId ?? null);
 
       setMensagemNotaFiscal(resultado.mensagem);
@@ -519,9 +530,11 @@ export default function DetalhamentoObras() {
 
   function editarGasto(gasto: Gasto) {
     setGastoEditando(gasto);
+    const valorFormatado = gasto.valor.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    setValorGasto(valorFormatado);
     setNovoGasto({ descricao: gasto.descricao, categoria: gasto.categoria,
       metodoPagamento: gasto.metodoPagamento === "REEMBOLSO" ? "PIX" : gasto.metodoPagamento,
-      etapa: gasto.etapa, valor: gasto.valor.toFixed(2), dtGasto: gasto.dtGasto,
+      etapa: gasto.etapa, valor: valorFormatado, dtGasto: gasto.dtGasto,
       funcionarioId: String(gasto.funcionario.id), reembolsoFuncionario: gasto.metodoPagamento === "REEMBOLSO" });
     setModalGastoAberto(true);
   }
@@ -714,7 +727,7 @@ export default function DetalhamentoObras() {
               </label>
               <label>
                 Orçamento
-                <input value={edicaoObra.orcamento} onChange={(evento) => atualizarEdicaoObra("orcamento", evento.target.value)} required inputMode="decimal" />
+                <input value={orcamentoEditavel} onChange={(e) => setOrcamentoEditavel(e.target.value)} required inputMode="decimal" maxLength={20} />
               </label>
               <label>
                 Status
@@ -834,7 +847,7 @@ export default function DetalhamentoObras() {
               </label>
               <label>
                 Valor
-                <input value={novoGasto.valor} onChange={(evento) => atualizarNovoGasto("valor", evento.target.value)} required inputMode="decimal" placeholder="0,00" />
+                <input value={valorGasto} onChange={(e) => setValorGasto(e.target.value)} required inputMode="decimal" placeholder="0,00" maxLength={20} />
               </label>
               <label>
                 Responsável
