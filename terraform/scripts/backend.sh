@@ -53,6 +53,10 @@ do
   pull_attempt=$((pull_attempt + 1))
 done
 
+# APP_CORS_ALLOWED_ORIGINS: endereço público do sistema. Com HTTPS no ALB o backend recebe HTTP e trata o
+#   navegador como outra origem; fora desta lista o login (POST) seria recusado com 403.
+# SPRING_FLYWAY_IGNOREMIGRATIONPATTERNS: os dados de exemplo (V2, V3, V6) ficam em db/dev e não rodam em prod.
+#   Bancos criados antes dessa mudança já os têm no histórico; sem isso o Flyway recusa subir.
 docker run -d \
   --name jaf-backend \
   --restart always \
@@ -62,6 +66,16 @@ docker run -d \
   -e SPRING_DATASOURCE_PASSWORD="${db_password}" \
   -e JWT_SECRET="${jwt_secret}" \
   -e JWT_EXPIRATION="${jwt_expiration}" \
+  -e APP_COOKIE_SECURE="${cookie_secure}" \
+  -e APP_CORS_ALLOWED_ORIGINS="${cors_allowed_origins}" \
+  -e SPRING_FLYWAY_IGNOREMIGRATIONPATTERNS='*:missing' \
+  -e APP_TRUSTED_PROXY_HOPS=3 \
+  -e TZ=America/Sao_Paulo \
+  -e JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -Duser.timezone=America/Sao_Paulo" \
+  -e SPRING_PROFILES_ACTIVE=prod \
+  -e APP_SEED_ENABLED=false \
+  -e APP_BOOTSTRAP_ADMIN_EMAIL="${bootstrap_admin_email}" \
+  -e APP_BOOTSTRAP_ADMIN_PASSWORD="${bootstrap_admin_password}" \
   -e RABBITMQ_HOST="${rabbitmq_host}" \
   -e RABBITMQ_PORT=5672 \
   -e RABBITMQ_USER="${rabbitmq_user}" \

@@ -15,7 +15,8 @@ import { toast } from "sonner";
 import styles from "./GestaoPresenca.module.css";
 import { obraService, type Obra } from "../../Service/Obras/obraService";
 import type { RegistroPresenca, StatusDia } from "../../Service/Presencas/presencaService";
-import { hojeIso } from "../../Components/PeriodoFiltro/periodUtils";
+import { useHoje } from "../../Hooks/useHoje";
+import { useAuthz } from "../../Hooks/useAuthz";
 import { cargoLabel } from "../../Constants/cargos";
 import RegistroDiario from "./RegistroDiario";
 import QuadroPresenca, { LegendaPresenca } from "./QuadroPresenca";
@@ -49,8 +50,9 @@ export default function GestaoPresenca() {
   const [filtro, setFiltro] = useState<Filtro>(null);
   const [preenchimento, setPreenchimento] = useState<RegistroPresenca[] | null>(null);
 
-  const hoje = hojeIso();
-  const permissoes = permissoesPresenca();
+  const hoje = useHoje();
+  const { can } = useAuthz();
+  const permissoes = permissoesPresenca(can);
   const somenteLeitura = !permissoes.registrar && !permissoes.editar;
 
   // Estado de navegação na URL: o link vindo da obra abre direto nela e recarregar mantém a visão.
@@ -184,7 +186,6 @@ export default function GestaoPresenca() {
   return (
     <section className={styles.pagina} aria-label="Gestão de presença">
       <header className={styles.header}>
-        <span className={styles.eyebrow}>OPERAÇÃO</span>
         <h1>Presenças</h1>
         <p>
           Faça a chamada diária da equipe e acompanhe faltas e pendências por semana ou mês.

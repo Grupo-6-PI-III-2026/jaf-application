@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Shield,
-  Search,
   Save,
   ChevronDown,
   Pickaxe,
@@ -11,21 +10,26 @@ import {
   FileBarChart,
   ClipboardCheck,
   UserCog,
+  UserX,
+  UserCheck,
+  Trash2,
 } from "lucide-react";
+import { isAxiosError } from "axios";
 import { toast } from "sonner";
 import styles from "./Permissoes.module.css";
 import { permissaoService } from "../../Service/Permissoes/permissaoService";
+import { funcionarioService } from "../../Service/Funcionarios/funcionarioService";
 import { useUser } from "../../Context/useUser";
 import type { FuncionarioPermissoes, ModuloPermissao } from "../../Types/permissoes";
 import type { Cargo } from "../../Types/user";
-import PeriodoFiltro from "../../Components/PeriodoFiltro/PeriodoFiltro";
-import {
-  dataNoPeriodo,
-  periodoFiltroInicial,
-  resolverPeriodo,
-  type PeriodoFiltroValue,
-} from "../../Components/PeriodoFiltro/periodUtils";
 import { erroApi } from "../../Utils/financeiro";
+import { logger } from "../../Utils/logger";
+import { useAuthz } from "../../Hooks/useAuthz";
+import { PERMISSOES_SEM_TELA } from "../../Constants/permissoes";
+import { useDialogs } from "../../Components/Feedback/DialogContext";
+
+const MENSAGEM_USUARIO_COM_REGISTROS =
+  "Não é possível excluir este usuário pois existem registros vinculados a ele. Caso queira desativá-lo, utilize a opção de inativar usuário.";
 
 const MODULOS: ModuloPermissao[] = [
   {
@@ -121,17 +125,24 @@ export default function Permissoes() {
   const { user: usuarioAtual } = useUser();
   const [funcionarios, setFuncionarios] = useState<FuncionarioPermissoes[]>([]);
   const [selectedUser, setSelectedUser] = useState<FuncionarioPermissoes | null>(null);
-  const [busca, setBusca] = useState("");
-  const [periodo, setPeriodo] = useState<PeriodoFiltroValue>(periodoFiltroInicial);
-  const [permissoesPorCargo, setPermissoesPorCargo] = useState<Record<Cargo, string[]>>(permissaoService.getMapaPadraoPermissoes());
+  // null enquanto a matriz padrão não chegou do servidor: não existe cópia local para usar no lugar.
+  const [permissoesPorCargo, setPermissoesPorCargo] = useState<Partial<Record<Cargo, string[]>> | null>(null);
+  const [erroMatriz, setErroMatriz] = useState(false);
+  const [carregandoAcesso, setCarregandoAcesso] = useState(false);
+  const [erroAcesso, setErroAcesso] = useState(false);
+  const [personalizada, setPersonalizada] = useState(false);
   const [permissoesAtivas, setPermissoesAtivas] = useState<Set<string>>(new Set());
   const [permissoesOriginais, setPermissoesOriginais] = useState<Set<string>>(new Set());
   const [cargoSelecionado, setCargoSelecionado] = useState<Cargo | null>(null);
   const [modulosAbertos, setModulosAbertos] = useState<Set<string>>(new Set(["obras"]));
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const { can } = useAuthz();
+  const { confirm } = useDialogs();
   const proprioUsuario = selectedUser !== null && selectedUser.id === usuarioAtual?.id;
+  const alvoAdmin = selectedUser?.cargo === "ADMIN";
   const permissoesFixas = cargoSelecionado === "ADMIN";
+  const [isProcessandoUsuario, setIsProcessandoUsuario] = useState(false);
 
   const carregarFuncionarios = useCallback(async () => {
     try {
@@ -142,8 +153,10 @@ export default function Permissoes() {
       ]);
       setFuncionarios(data);
       setPermissoesPorCargo(mapaPermissoes);
+      setErroMatriz(false);
     } catch {
-      toast.error("Erro ao carregar funcionários");
+      setErroMatriz(true);
+      toast.error("Erro ao carregar funcionários e permissões");
     } finally {
       setIsLoading(false);
     }
@@ -156,27 +169,37 @@ export default function Permissoes() {
   const selecionarUsuario = useCallback(async (user: FuncionarioPermissoes) => {
     setSelectedUser(user);
     setCargoSelecionado(user.cargo);
-    const fallback = user.cargo ? permissoesPorCargo[user.cargo] ?? [] : [];
-    setPermissoesAtivas(new Set(fallback));
-    setPermissoesOriginais(new Set(fallback));
+    // Sem fallback: enquanto o acesso real não chegar, nada é exibido como se fosse o do usuário.
+    setPermissoesAtivas(new Set());
+    setPermissoesOriginais(new Set());
+    setPersonalizada(false);
+    setErroAcesso(false);
+    setCarregandoAcesso(true);
 
     try {
       const acesso = await permissaoService.buscarPermissoesFuncionario(user.id);
       setPermissoesAtivas(new Set(acesso.permissoes));
       setPermissoesOriginais(new Set(acesso.permissoes));
+      setPersonalizada(Boolean(acesso.personalizada));
     } catch (error) {
-      console.error("Erro ao carregar permissões do usuário:", error);
-      toast.error("Erro ao carregar permissões do usuário");
+      logger.erro("Erro ao carregar permissões do usuário", error);
+      setErroAcesso(true);
+      toast.error("Não foi possível carregar as permissões deste usuário.");
+    } finally {
+      setCarregandoAcesso(false);
     }
-  }, [permissoesPorCargo]);
+  }, []);
 
-  const handleCargoChange = (cargo: Cargo) => {
+  const handleCargoChange = async (cargo: Cargo) => {
+    if (alvoAdmin || cargo === cargoSelecionado || !permissoesPorCargo?.[cargo]) return;
+    if (cargo === "ADMIN" && !await confirm("Promover este usuário a Administrador dá acesso total ao sistema. Deseja continuar?")) return;
+    if (personalizada && !await confirm("Este usuário tem permissões personalizadas. Trocar o cargo troca essas permissões pelas padrão do novo cargo. Deseja continuar?")) return;
     setCargoSelecionado(cargo);
     const permissoes = permissoesPorCargo[cargo] ?? [];
     setPermissoesAtivas(new Set(permissoes));
     setPermissoesOriginais(new Set(permissoes));
+    setPersonalizada(false);
   };
-
   const togglePermissao = (permissao: string) => {
     setPermissoesAtivas((prev) => {
       const next = new Set(prev);
@@ -202,7 +225,8 @@ export default function Permissoes() {
   };
 
   const hasChanges = (): boolean => {
-    if (!selectedUser || !cargoSelecionado || proprioUsuario) return false;
+    if (!selectedUser || !cargoSelecionado || proprioUsuario || alvoAdmin) return false;
+    if (erroAcesso || carregandoAcesso || !permissoesPorCargo) return false;
     if (cargoSelecionado !== selectedUser.cargo) return true;
 
     if (permissoesAtivas.size !== permissoesOriginais.size) return true;
@@ -210,26 +234,19 @@ export default function Permissoes() {
   };
 
   const handleSalvar = async () => {
-    if (!selectedUser || !cargoSelecionado || proprioUsuario) return;
+    if (!selectedUser || !cargoSelecionado || proprioUsuario || alvoAdmin || !hasChanges()) return;
 
     try {
       setIsSaving(true);
-      const deveAtualizarCargo = cargoSelecionado !== selectedUser.cargo;
-      const deveAtualizarPermissoes = deveAtualizarCargo || (
-        permissoesAtivas.size !== permissoesOriginais.size ||
-        [...permissoesAtivas].some((permissao) => !permissoesOriginais.has(permissao))
-      );
+      const atualizado = await permissaoService.atualizarAcesso(selectedUser.id, {
+        cargo: cargoSelecionado,
+        permissoes: [...permissoesAtivas],
+      });
+      setPermissoesAtivas(new Set(atualizado.permissoes));
+      setPermissoesOriginais(new Set(atualizado.permissoes));
+      setPersonalizada(Boolean(atualizado.personalizada));
 
-      if (deveAtualizarCargo) {
-        await permissaoService.atualizarCargo(selectedUser.id, cargoSelecionado);
-      }
-
-      if (deveAtualizarPermissoes) {
-        const atualizado = await permissaoService.atualizarPermissoesFuncionario(selectedUser.id, [...permissoesAtivas]);
-        setPermissoesOriginais(new Set(atualizado.permissoes));
-      }
-
-      toast.success("Permissões atualizadas com sucesso. O novo acesso entra no próximo login.");
+      toast.success("Acesso atualizado. Vale imediatamente no servidor; a pessoa verá a mudança na tela ao recarregar a página.");
 
       setFuncionarios((prev) =>
         prev.map((funcionario) =>
@@ -238,30 +255,59 @@ export default function Permissoes() {
       );
       setSelectedUser({ ...selectedUser, cargo: cargoSelecionado });
     } catch (error) {
-      console.error("Erro ao salvar cargo:", error);
-      toast.error(erroApi(error, "Erro ao salvar cargo"));
+      logger.erro("Erro ao salvar acesso", error);
+      toast.error(erroApi(error, "Não foi possível salvar o acesso."));
+      // Em qualquer falha, recarrega o que está de fato salvo para a tela não ficar incoerente.
+      void selecionarUsuario(selectedUser);
     } finally {
       setIsSaving(false);
     }
   };
-
   const handleCancelar = () => {
     if (selectedUser) {
       selecionarUsuario(selectedUser);
     }
   };
 
-  const intervalo = resolverPeriodo(periodo);
+  const handleAlterarStatus = async (ativar: boolean) => {
+    if (!selectedUser || isProcessandoUsuario) return;
+    const acao = ativar ? "reativar" : "inativar";
+    if (!await confirm(`Deseja ${acao} o usuário “${selectedUser.nome}”?`)) return;
+    try {
+      setIsProcessandoUsuario(true);
+      const atualizado = ativar
+        ? await funcionarioService.reativar(selectedUser.id)
+        : await funcionarioService.inativar(selectedUser.id);
+      const ativo = atualizado.ativo !== false;
+      setFuncionarios((prev) => prev.map((f) => (f.id === selectedUser.id ? { ...f, ativo } : f)));
+      setSelectedUser({ ...selectedUser, ativo });
+      toast.success(ativar ? "Usuário reativado com sucesso." : "Usuário inativado com sucesso.");
+    } catch (error) {
+      toast.error(erroApi(error, `Não foi possível ${acao} o usuário.`));
+    } finally {
+      setIsProcessandoUsuario(false);
+    }
+  };
 
-  const funcionariosFiltrados = funcionarios.filter((funcionario) => {
-    const termo = busca.toLowerCase();
-    const correspondeBusca =
-      !termo ||
-      funcionario.nome.toLowerCase().includes(termo) ||
-      funcionario.email.toLowerCase().includes(termo);
-    const correspondePeriodo = dataNoPeriodo(funcionario.createdAt, intervalo);
-    return correspondeBusca && correspondePeriodo;
-  });
+  const handleExcluirUsuario = async () => {
+    if (!selectedUser || isProcessandoUsuario) return;
+    if (!await confirm(`Excluir o usuário “${selectedUser.nome}”? Esta ação é irreversível.`)) return;
+    try {
+      setIsProcessandoUsuario(true);
+      await funcionarioService.deletar(selectedUser.id);
+      setFuncionarios((prev) => prev.filter((f) => f.id !== selectedUser.id));
+      setSelectedUser(null);
+      toast.success("Usuário excluído com sucesso.");
+    } catch (error) {
+      if (isAxiosError(error) && error.response?.status === 409) {
+        toast.error(MENSAGEM_USUARIO_COM_REGISTROS);
+      } else {
+        toast.error(erroApi(error, "Não foi possível excluir o usuário."));
+      }
+    } finally {
+      setIsProcessandoUsuario(false);
+    }
+  };
 
   const getModuloIcon = (iconName: string) => {
     const Icon = ICON_MAP[iconName];
@@ -278,24 +324,11 @@ export default function Permissoes() {
         <h2>Perfis de acesso</h2>
         <p>Admin, responsável administrativo e engenheiro</p>
 
-        <div className={styles.buscaUsuarios}>
-          <Search />
-          <input
-            type="text"
-            placeholder="Buscar funcionário..."
-            value={busca}
-            onChange={(event) => setBusca(event.target.value)}
-          />
-        </div>
-        <div className={styles.periodoUsuarios}>
-          <PeriodoFiltro value={periodo} onChange={setPeriodo} temaEscuro />
-        </div>
-
         {isLoading ? (
           <div className={styles.loading}>Carregando...</div>
         ) : (
           <div className={styles.cardsUsuarios}>
-          {funcionariosFiltrados.map((user) => (
+          {funcionarios.map((user) => (
             <div
               key={user.id}
               className={`${styles.usuarioCard} ${selectedUser?.id === user.id ? styles.usuarioCardAtivo : ""}`}
@@ -304,7 +337,7 @@ export default function Permissoes() {
               <div className={styles.avatarUsuario}>{user.nome.charAt(0).toUpperCase()}</div>
               <div className={styles.infoUsuario}>
                 <h4>{user.nome}</h4>
-                <span>{user.cargo ? CARGO_LABELS[user.cargo] : "Sem cargo"}</span>
+                <span>{user.cargo ? CARGO_LABELS[user.cargo] : "Sem cargo"}{user.ativo === false ? " · Inativo" : ""}</span>
               </div>
               {user.cargo && (
                 <span
@@ -347,6 +380,21 @@ export default function Permissoes() {
             {permissoesFixas && !proprioUsuario && (
               <p role="note" className={styles.avisoBloqueio}>
                 As permissões do cargo ADMIN são fixas e não podem ser editadas.
+                {alvoAdmin && " O cargo de um administrador também não pode ser alterado."}
+              </p>
+            )}
+
+            {erroMatriz && (
+              <p role="alert" className={styles.avisoBloqueio}>
+                Não foi possível carregar as permissões padrão dos cargos.{" "}
+                <button type="button" onClick={() => void carregarFuncionarios()}>Tentar novamente</button>
+              </p>
+            )}
+            {carregandoAcesso && <p role="status">Carregando permissões do usuário...</p>}
+            {erroAcesso && !carregandoAcesso && (
+              <p role="alert" className={styles.avisoBloqueio}>
+                Não foi possível carregar as permissões deste usuário, então nada é exibido nem pode ser salvo.{" "}
+                <button type="button" onClick={() => void selecionarUsuario(selectedUser)}>Tentar novamente</button>
               </p>
             )}
 
@@ -356,7 +404,7 @@ export default function Permissoes() {
                   key={cargo}
                   className={cargoSelecionado === cargo ? styles.seletorCargoAtivo : ""}
                   onClick={() => handleCargoChange(cargo)}
-                  disabled={proprioUsuario}
+                  disabled={proprioUsuario || alvoAdmin || !permissoesPorCargo || carregandoAcesso || erroAcesso}
                   aria-pressed={cargoSelecionado === cargo}
                 >
                   <UserCog size={14} style={{ marginRight: 6, verticalAlign: "middle" }} />
@@ -391,6 +439,9 @@ export default function Permissoes() {
                               {permissao.label}
                               {permissao.nivel === "restrito" && <span className={styles.badgeRestrito}>RESTRITO</span>}
                               {permissao.nivel === "critico" && <span className={styles.badgeCritico}>CRÍTICO</span>}
+                              {PERMISSOES_SEM_TELA.includes(permissao.chave) && (
+                                <span className={styles.badgeSemTela} title="O servidor reconhece esta permissão, mas ainda não existe tela para usá-la.">SEM TELA</span>
+                              )}
                             </h4>
                             <p>{permissao.descricao}</p>
                           </div>
@@ -400,7 +451,7 @@ export default function Permissoes() {
                               aria-label={permissao.label}
                               checked={permissoesAtivas.has(permissao.chave)}
                               onChange={() => togglePermissao(permissao.chave)}
-                              disabled={proprioUsuario || permissoesFixas}
+                              disabled={proprioUsuario || permissoesFixas || carregandoAcesso || erroAcesso}
                             />
                             <span className={styles.toggleSlider}></span>
                           </label>
@@ -421,6 +472,33 @@ export default function Permissoes() {
                 {isSaving ? "Salvando..." : "Salvar Alterações"}
               </button>
             </div>
+
+            {!proprioUsuario && (can("EDITAR_FUNCIONARIO") || can("DELETAR_FUNCIONARIO")) && (
+              <div className={styles.acoesUsuario}>
+                {can("EDITAR_FUNCIONARIO") && (
+                  <button
+                    type="button"
+                    className={styles.btnCancelar}
+                    onClick={() => handleAlterarStatus(selectedUser.ativo === false)}
+                    disabled={isProcessandoUsuario}
+                  >
+                    {selectedUser.ativo === false ? <UserCheck size={16} /> : <UserX size={16} />}
+                    {selectedUser.ativo === false ? "Reativar usuário" : "Inativar usuário"}
+                  </button>
+                )}
+                {can("DELETAR_FUNCIONARIO") && (
+                  <button
+                    type="button"
+                    className={styles.btnExcluirUsuario}
+                    onClick={handleExcluirUsuario}
+                    disabled={isProcessandoUsuario}
+                  >
+                    <Trash2 size={16} />
+                    Excluir usuário
+                  </button>
+                )}
+              </div>
+            )}
           </div>
       ) : (
         <div className={styles.estadoVazio}>

@@ -42,44 +42,6 @@
   margin: 0 0 12px;
 }
 
-.buscaUsuarios {
-  position: relative;
-  margin-bottom: 8px;
-}
-
-.periodoUsuarios {
-  margin-bottom: 12px;
-}
-
-.buscaUsuarios input {
-  width: 100%;
-  padding: 10px 12px 10px 36px;
-  border-radius: 8px;
-  border: 1px solid #4d4d4d;
-  background-color: #3d3d3d;
-  color: #fff;
-  font-size: 14px;
-  outline: none;
-  transition: border-color 0.2s;
-}
-
-.buscaUsuarios input::placeholder {
-  color: #6c757d;
-}
-
-.buscaUsuarios input:focus {
-  border-color: #ffc107;
-}
-
-.buscaUsuarios svg {
-  position: absolute;
-  left: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: #6c757d;
-  width: 16px;
-  height: 16px;
-}
 
 .usuarioCard {
   display: flex;
@@ -195,6 +157,19 @@
   color: #adb5bd;
   font-size: 13px;
   margin: 4px 0 20px;
+}
+
+.avisoBloqueio {
+  display: block;
+  margin: 0 0 20px;
+  padding: 12px 16px;
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  border-left: 4px solid #fbbf24;
+  border-radius: 8px;
+  background-color: rgba(251, 191, 36, 0.12);
+  color: #fde68a;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .seletorCargo {
@@ -417,6 +392,37 @@
   border-top: 1px solid #4d4d4d;
 }
 
+.acoesUsuario {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.acoesUsuario button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btnExcluirUsuario {
+  padding: 10px 20px;
+  border-radius: 8px;
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  background-color: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.btnExcluirUsuario:hover:not(:disabled) {
+  background-color: rgba(239, 68, 68, 0.22);
+  color: #fff;
+}
+
 .btnCancelar,
 .btnSalvar {
   padding: 10px 20px;
@@ -558,4 +564,14 @@
   .permissaoItem {
     padding: 12px;
   }
+}
+
+.badgeSemTela {
+  font-size: 9px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 700;
+  margin-left: 6px;
+  background-color: rgba(107, 114, 128, 0.15);
+  color: #6b7280;
 }

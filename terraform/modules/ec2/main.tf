@@ -110,19 +110,23 @@ locals {
   })
 
   user_data_backend = templatefile("${path.module}/../../scripts/backend.sh", {
-    ghcr_user         = var.ghcr_user
-    ghcr_token        = var.ghcr_token
-    repo_owner        = var.repo_owner
-    db_url            = var.db_url
-    db_username       = var.db_username
-    db_password       = var.db_password
-    jwt_secret        = var.jwt_secret
-    jwt_expiration    = var.jwt_expiration
-    rabbitmq_host     = local.rabbitmq_host
-    rabbitmq_user     = var.rabbitmq_user
-    rabbitmq_password = var.rabbitmq_password
-    arquivos_bucket   = var.arquivos_bucket_name
-    aws_region        = var.aws_region
+    ghcr_user                = var.ghcr_user
+    ghcr_token               = var.ghcr_token
+    repo_owner               = var.repo_owner
+    db_url                   = var.db_url
+    db_username              = var.db_username
+    db_password              = var.db_password
+    jwt_secret               = var.jwt_secret
+    jwt_expiration           = var.jwt_expiration
+    cookie_secure            = var.cookie_secure
+    cors_allowed_origins     = var.cors_allowed_origins
+    bootstrap_admin_email    = var.bootstrap_admin_email
+    bootstrap_admin_password = var.bootstrap_admin_password
+    rabbitmq_host            = local.rabbitmq_host
+    rabbitmq_user            = var.rabbitmq_user
+    rabbitmq_password        = var.rabbitmq_password
+    arquivos_bucket          = var.arquivos_bucket_name
+    aws_region               = var.aws_region
   })
 
   user_data_ocr = templatefile("${path.module}/../../scripts/ocr.sh", {

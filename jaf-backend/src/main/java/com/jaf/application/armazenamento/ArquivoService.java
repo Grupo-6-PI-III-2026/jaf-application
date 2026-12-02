@@ -57,6 +57,25 @@ public class ArquivoService {
         return chave == null || chave.isBlank() ? null : armazenamento.gerarUrl(chave, validadeUrl);
     }
 
+    public byte[] ler(String chave) {
+        return armazenamento.ler(chave);
+    }
+
+    /** Arquivo recém-gravado cujo registro ainda não foi confirmado: se a transação reverter, ele é apagado. */
+    public void removerSeReverter(String chave) {
+        if (chave == null || chave.isBlank() || !TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    removerSilenciosamente(chave);
+                }
+            }
+        });
+    }
+
     /** Remove só depois do commit para não apagar um arquivo ainda referenciado se a transação falhar. */
     public void removerAposCommit(String chave) {
         if (chave == null || chave.isBlank()) {

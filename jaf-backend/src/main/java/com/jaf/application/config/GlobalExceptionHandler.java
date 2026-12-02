@@ -5,6 +5,8 @@ import com.jaf.application.exceptions.Conflict;
 import com.jaf.application.exceptions.Forbidden;
 import com.jaf.application.exceptions.NoContent;
 import com.jaf.application.exceptions.NotFoundException;
+import com.jaf.application.exceptions.StaleVersion;
+import com.jaf.application.exceptions.TooManyRequests;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -20,7 +22,7 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestControllerAdvice
@@ -38,7 +40,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BadRequest.class)
     public ResponseEntity<ErrorResponse> handleBadRequest(BadRequest ex, WebRequest request) {
-        logger.error("BadRequest: {} - Path: {}", ex.getMessage(), request.getDescription(false));
+        logger.warn("BadRequest: {} - Path: {}", ex.getMessage(), request.getDescription(false));
         ErrorResponse error = new ErrorResponse(
                 LocalDateTime.now(),
                 HttpStatus.BAD_REQUEST.value(),
@@ -47,6 +49,14 @@ public class GlobalExceptionHandler {
                 request.getDescription(false).replace("uri=", "")
         );
         return new ResponseEntity<>(error, HttpStatus.BAD_REQUEST);
+    }
+
+    @ExceptionHandler(TooManyRequests.class)
+    public ResponseEntity<ErrorResponse> handleTooManyRequests(TooManyRequests ex, WebRequest request) {
+        logger.warn("Login rate limit atingido - Path: {}", request.getDescription(false));
+        ErrorResponse error = new ErrorResponse(LocalDateTime.now(), 429, "Too Many Requests",
+                ex.getMessage(), request.getDescription(false).replace("uri=", ""));
+        return ResponseEntity.status(429).header("Retry-After", "900").body(error);
     }
 
     @ExceptionHandler(NotFoundException.class)
@@ -60,6 +70,20 @@ public class GlobalExceptionHandler {
                 request.getDescription(false).replace("uri=", "")
         );
         return new ResponseEntity<>(error, HttpStatus.NOT_FOUND);
+    }
+
+    @ExceptionHandler({StaleVersion.class, org.springframework.dao.OptimisticLockingFailureException.class})
+    public ResponseEntity<ErrorResponseComCodigo> handleStaleVersion(Exception ex, WebRequest request) {
+        logger.warn("Versão desatualizada - Path: {}", request.getDescription(false));
+        ErrorResponseComCodigo error = new ErrorResponseComCodigo(
+                LocalDateTime.now(),
+                HttpStatus.CONFLICT.value(),
+                "Conflict",
+                StaleVersion.MENSAGEM,
+                request.getDescription(false).replace("uri=", ""),
+                StaleVersion.CODIGO
+        );
+        return new ResponseEntity<>(error, HttpStatus.CONFLICT);
     }
 
     @ExceptionHandler(Conflict.class)
@@ -121,6 +145,19 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(error, HttpStatus.UNAUTHORIZED);
     }
 
+    @ExceptionHandler(org.springframework.security.authentication.DisabledException.class)
+    public ResponseEntity<ErrorResponse> handleDisabled(org.springframework.security.authentication.DisabledException ex, WebRequest request) {
+        logger.warn("DisabledException: {} - Path: {}", ex.getMessage(), request.getDescription(false));
+        ErrorResponse error = new ErrorResponse(
+                LocalDateTime.now(),
+                HttpStatus.UNAUTHORIZED.value(),
+                "Unauthorized",
+                "Usuário inativo. Entre em contato com o administrador.",
+                request.getDescription(false).replace("uri=", "")
+        );
+        return new ResponseEntity<>(error, HttpStatus.UNAUTHORIZED);
+    }
+
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException ex, WebRequest request) {
         logger.warn("AccessDeniedException: {} - Path: {}", ex.getMessage(), request.getDescription(false));
@@ -151,18 +188,19 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ValidationError> handleValidationExceptions(MethodArgumentNotValidException ex, WebRequest request) {
         logger.warn("Validation error: {} - Path: {}", ex.getMessage(), request.getDescription(false));
-        Map<String, String> errors = new HashMap<>();
+        Map<String, String> errors = new LinkedHashMap<>();
         ex.getBindingResult().getAllErrors().forEach((error) -> {
-            String fieldName = ((FieldError) error).getField();
-            String errorMessage = error.getDefaultMessage();
-            errors.put(fieldName, errorMessage);
+            String fieldName = error instanceof FieldError fieldError ? fieldError.getField() : error.getObjectName();
+            errors.putIfAbsent(fieldName, error.getDefaultMessage());
         });
+
+        String mensagem = errors.isEmpty() ? "Erro de validação nos campos" : String.join(". ", errors.values());
 
         ValidationError validationError = new ValidationError(
                 LocalDateTime.now(),
                 HttpStatus.BAD_REQUEST.value(),
                 "Validation Failed",
-                "Erro de validação nos campos",
+                mensagem,
                 request.getDescription(false).replace("uri=", ""),
                 errors
         );
@@ -187,8 +225,27 @@ public class GlobalExceptionHandler {
             int status,
             String error,
             String message,
-            String path
-    ) {}
+            String path,
+            String requestId
+    ) {
+        ErrorResponse(LocalDateTime timestamp, int status, String error, String message, String path) {
+            this(timestamp, status, error, message, path, org.slf4j.MDC.get("requestId"));
+        }
+    }
+
+    record ErrorResponseComCodigo(
+            LocalDateTime timestamp,
+            int status,
+            String error,
+            String message,
+            String path,
+            String code,
+            String requestId
+    ) {
+        ErrorResponseComCodigo(LocalDateTime timestamp, int status, String error, String message, String path, String code) {
+            this(timestamp, status, error, message, path, code, org.slf4j.MDC.get("requestId"));
+        }
+    }
 
     record ValidationError(
             LocalDateTime timestamp,
@@ -196,6 +253,11 @@ public class GlobalExceptionHandler {
             String error,
             String message,
             String path,
-            Map<String, String> fields
-    ) {}
+            Map<String, String> fields,
+            String requestId
+    ) {
+        ValidationError(LocalDateTime timestamp, int status, String error, String message, String path, Map<String, String> fields) {
+            this(timestamp, status, error, message, path, fields, org.slf4j.MDC.get("requestId"));
+        }
+    }
 }

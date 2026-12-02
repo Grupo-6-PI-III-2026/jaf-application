@@ -3,6 +3,7 @@ package com.jaf.application.service;
 import com.jaf.application.config.GerenciadorTokenJwt;
 import com.jaf.application.dto.FuncionarioDto;
 import com.jaf.application.enums.Cargo;
+import com.jaf.application.enums.Permissao;
 import com.jaf.application.exceptions.BadRequest;
 import com.jaf.application.exceptions.Forbidden;
 import com.jaf.application.model.Funcionario;
@@ -37,6 +38,9 @@ class FuncionarioAutorizacaoTest {
     @Mock PasswordEncoder encoder;
     @Mock GerenciadorTokenJwt jwt;
     @Mock AuthenticationManager authenticationManager;
+    @Mock com.jaf.application.repository.PresencaRepository presencas;
+    @Mock com.jaf.application.repository.GastoRepository gastos;
+    @Mock com.jaf.application.repository.RelatorioRepository relatorios;
 
     AcessoObraService acesso;
     FuncionarioService service;
@@ -48,6 +52,7 @@ class FuncionarioAutorizacaoTest {
     void preparar() {
         acesso = new AcessoObraService(funcionarios, alocacoes);
         service = new FuncionarioService(encoder, funcionarios, jwt, authenticationManager, acesso,
+                alocacoes, presencas, gastos, relatorios, individuais,
                 mock(com.jaf.application.armazenamento.ArquivoService.class));
         cargoService = new CargoPermissaoService(cargos, acesso);
         permissaoService = new FuncionarioPermissaoService(individuais, funcionarios, cargoService, acesso);
@@ -152,6 +157,17 @@ class FuncionarioAutorizacaoTest {
     }
 
     @Test
+    void administradorSempreRecebePermissoesFixasMesmoComOverridesLegados() {
+        Funcionario administrador = new Funcionario();
+        administrador.setId(2L);
+        administrador.setCargoGlobal(Cargo.ADMIN);
+        administrador.setPermissoesPersonalizadas(true);
+
+        assertEquals(List.of(Permissao.values()), permissaoService.permissoesDoFuncionario(administrador));
+        verifyNoInteractions(individuais, cargos);
+    }
+
+    @Test
     void guardasNaoBloqueiamCadastroEEdicaoComumDeNaoAdmin() {
         assertDoesNotThrow(() -> acesso.exigirCriacaoFuncionario(Cargo.ENGENHEIRO));
         assertDoesNotThrow(() -> acesso.exigirEdicaoFuncionario(ator, Cargo.RESPONSAVEL_ADMINISTRATIVO));
@@ -170,5 +186,65 @@ class FuncionarioAutorizacaoTest {
         assertThrows(Forbidden.class, acesso::exigirAdmin);
         SecurityContextHolder.clearContext();
         assertThrows(Forbidden.class, acesso::exigirAdmin);
+    }
+
+    @Test
+    void cargoDeAdministradorNaoPodeSerAlteradoPorOutroAdmin() {
+        Funcionario outroAdmin = new Funcionario();
+        outroAdmin.setId(3L);
+        outroAdmin.setCargoGlobal(Cargo.ADMIN);
+        ator.setCargoGlobal(Cargo.ADMIN);
+        persistirAtor();
+        when(funcionarios.findById(3L)).thenReturn(Optional.of(outroAdmin));
+        FuncionarioDto dto = new FuncionarioDto();
+        dto.setCargo(Cargo.ENGENHEIRO);
+        assertAll(
+                () -> assertThrows(Forbidden.class, () -> service.atualizarCargo(3L, "ENGENHEIRO")),
+                () -> assertThrows(Forbidden.class, () -> service.atualizar(3L, dto)));
+        assertEquals(Cargo.ADMIN, outroAdmin.getCargoGlobal());
+        verify(funcionarios, never()).save(any());
+    }
+
+    @Test
+    void exclusaoComRegistrosVinculadosDesativaSemExcluirFisicamente() {
+        ator.setCargoGlobal(Cargo.ADMIN);
+        persistirAtor();
+        Funcionario alvo = new Funcionario();
+        alvo.setId(4L);
+        alvo.setCargoGlobal(Cargo.ENGENHEIRO);
+        when(funcionarios.findById(4L)).thenReturn(Optional.of(alvo));
+        service.deletar(4L);
+        assertFalse(alvo.isAtivo());
+        verify(funcionarios).save(alvo);
+        verify(funcionarios, never()).deleteById(any());
+    }
+
+    @Test
+    void exclusaoSemRegistrosVinculadosContinuaFuncionando() {
+        ator.setCargoGlobal(Cargo.ADMIN);
+        persistirAtor();
+        Funcionario alvo = new Funcionario();
+        alvo.setId(4L);
+        alvo.setCargoGlobal(Cargo.ENGENHEIRO);
+        when(funcionarios.findById(4L)).thenReturn(Optional.of(alvo));
+        service.deletar(4L);
+        assertFalse(alvo.isAtivo());
+        verify(funcionarios).save(alvo);
+        verify(funcionarios, never()).deleteById(any());
+    }
+
+    @Test
+    void inativarPreservaRegistroEBloqueiaAutoInativacao() {
+        ator.setCargoGlobal(Cargo.ADMIN);
+        persistirAtor();
+        Funcionario alvo = new Funcionario();
+        alvo.setId(4L);
+        alvo.setCargoGlobal(Cargo.ENGENHEIRO);
+        when(funcionarios.findById(4L)).thenReturn(Optional.of(alvo));
+        when(funcionarios.findById(ator.getId())).thenReturn(Optional.of(ator));
+        when(funcionarios.save(alvo)).thenReturn(alvo);
+        assertFalse(service.alterarStatus(4L, false).isAtivo());
+        assertThrows(Forbidden.class, () -> service.alterarStatus(ator.getId(), false));
+        verify(funcionarios, never()).deleteById(any());
     }
 }

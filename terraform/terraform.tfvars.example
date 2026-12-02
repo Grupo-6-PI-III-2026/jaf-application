@@ -25,6 +25,8 @@ enable_https = false
 backend_public_access = true
 # Produção: informe um ARN ACM válido e altere enable_https para true
 # acm_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/SEU-CERTIFICADO"
+# Com domínio próprio, informe o endereço que o navegador usa (sem isso vale a URL do ALB):
+# cors_allowed_origins = "https://jaf.seudominio.com.br"
 
 # ── EC2 ──────────────────────────────────────────────────────
 instance_type   = "t3.micro"

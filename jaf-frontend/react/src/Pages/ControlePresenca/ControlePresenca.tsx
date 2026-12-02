@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronLeft, ChevronRight, LayoutGrid, X } from "lucide-react";
 import styles from "./ControlePresenca.module.css";
-import { hojeIso } from "../../Components/PeriodoFiltro/periodUtils";
+import { useHoje } from "../../Hooks/useHoje";
+import { useAuthz } from "../../Hooks/useAuthz";
 import RegistroDiario from "./RegistroDiario";
 import { useResumoPresenca } from "./useResumoPresenca";
 import { formatarDataLonga, isoValido, permissoesPresenca, somarDias } from "./presencaUtils";
@@ -18,9 +19,10 @@ type ControlePresencaProps = {
 
 /** Registro rápido do dia a partir da página da obra. Cada marcação é salva na hora, como na página de Presenças. */
 export default function ControlePresenca({ aberto, onFechar, obraId, obraTitulo = "Obra", data }: ControlePresencaProps) {
-  const hoje = hojeIso();
+  const hoje = useHoje();
+  const { can } = useAuthz();
   const [dia, setDia] = useState(data && isoValido(data) ? data : hoje);
-  const permissoes = permissoesPresenca();
+  const permissoes = permissoesPresenca(can);
   const { resumo, carregando, erro, recarregar, registrar, limpar } = useResumoPresenca(aberto ? obraId : null, dia, dia);
 
   useEffect(() => {

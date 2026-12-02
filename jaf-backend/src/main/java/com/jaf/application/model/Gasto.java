@@ -1,12 +1,12 @@
 package com.jaf.application.model;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
+@EntityListeners(org.springframework.data.jpa.domain.support.AuditingEntityListener.class)
 @Entity
 public class Gasto {
     @Id
@@ -21,16 +21,33 @@ public class Gasto {
     private LocalDate dtGasto;
 
     private Boolean reembolsoConcluido;
+    private boolean reembolsavel;
 
+    @Version
     @JsonIgnore
-    @Column(name = "nota_fiscal_chave")
-    private String notaFiscalChave;
+    @Column(nullable = false)
+    private Long versao;
 
-    @ManyToOne
+    @Column(name = "created_at", nullable = false, updatable = false)
+    @JsonIgnore
+    private java.time.LocalDateTime createdAt;
+    @Column(name = "updated_at", nullable = false)
+    @JsonIgnore
+    private java.time.LocalDateTime updatedAt;
+    @Column(name = "created_by")
+    @JsonIgnore
+    @org.springframework.data.annotation.CreatedBy
+    private Long createdBy;
+    @Column(name = "updated_by")
+    @JsonIgnore
+    @org.springframework.data.annotation.LastModifiedBy
+    private Long updatedBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "funcionario_id")
     private Funcionario funcionario;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "obra_id")
     private Obra obra;
 
@@ -114,16 +131,28 @@ public class Gasto {
         this.reembolsoConcluido = reembolsoConcluido;
     }
 
-    public String getNotaFiscalChave() {
-        return notaFiscalChave;
+    public boolean isReembolsavel() {
+        return reembolsavel || (metodoPagamento != null && "REEMBOLSO".equalsIgnoreCase(metodoPagamento.trim()));
+    }
+    public void setReembolsavel(boolean reembolsavel) { this.reembolsavel = reembolsavel; }
+    public Long getVersao() { return versao; }
+    public void setVersao(Long versao) { this.versao = versao; }
+    public java.time.LocalDateTime getCreatedAt() { return createdAt; }
+    public void setCreatedAt(java.time.LocalDateTime createdAt) { this.createdAt = createdAt; }
+    public java.time.LocalDateTime getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(java.time.LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
+    public Long getCreatedBy() { return createdBy; }
+    public void setCreatedBy(Long createdBy) { this.createdBy = createdBy; }
+    public Long getUpdatedBy() { return updatedBy; }
+    public void setUpdatedBy(Long updatedBy) { this.updatedBy = updatedBy; }
+
+    @PrePersist
+    protected void onCreate() {
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        if (createdAt == null) createdAt = now;
+        if (updatedAt == null) updatedAt = now;
     }
 
-    public void setNotaFiscalChave(String notaFiscalChave) {
-        this.notaFiscalChave = notaFiscalChave;
-    }
-
-    @JsonProperty("possuiNotaFiscal")
-    public boolean possuiNotaFiscal() {
-        return notaFiscalChave != null;
-    }
+    @PreUpdate
+    protected void onUpdate() { updatedAt = java.time.LocalDateTime.now(); }
 }

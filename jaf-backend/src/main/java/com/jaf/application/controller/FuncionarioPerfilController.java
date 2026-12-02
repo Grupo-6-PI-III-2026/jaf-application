@@ -3,6 +3,7 @@ package com.jaf.application.controller;
 import com.jaf.application.dto.AlterarSenhaDto;
 import com.jaf.application.dto.FuncionarioPerfilUpdateDto;
 import com.jaf.application.dto.FuncionarioResponseDto;
+import com.jaf.application.dto.ExcluirContaDto;
 import com.jaf.application.model.Funcionario;
 import com.jaf.application.service.FuncionarioService;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -47,6 +48,7 @@ public class FuncionarioPerfilController {
         return ResponseEntity.ok(funcionarioService.atualizarPerfil(userDetails.getUsername(), dto));
     }
 
+    /** Tipo e tamanho são validados pelo conteúdo do arquivo no ArquivoService (S3 na AWS, disco em dev). */
     @PostMapping(value = "/foto", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<FotoUploadResponse> uploadFoto(
             @AuthenticationPrincipal UserDetails userDetails,
@@ -64,8 +66,9 @@ public class FuncionarioPerfilController {
     }
 
     @DeleteMapping
-    public ResponseEntity<Void> excluirConta(@AuthenticationPrincipal UserDetails userDetails) {
-        funcionarioService.excluirConta(userDetails.getUsername());
+    public ResponseEntity<Void> excluirConta(@AuthenticationPrincipal UserDetails userDetails,
+                                             @RequestBody @Valid ExcluirContaDto dto) {
+        funcionarioService.excluirConta(userDetails.getUsername(), dto.senhaAtual());
         return ResponseEntity.noContent().build();
     }
 

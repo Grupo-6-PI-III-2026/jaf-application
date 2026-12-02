@@ -3,7 +3,6 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Login from "./Login";
 import { authService } from "../../../Service/Auth/Login/authService";
-import { toast } from "sonner";
 
 const contexto = vi.hoisted(() => ({ user: null as null | { id: number }, sessao: false }));
 vi.mock("../../../Context/useUser", () => ({
@@ -23,15 +22,14 @@ describe("login", () => {
     expect(screen.getByText("Obras autorizadas")).toBeInTheDocument();
     expect(screen.queryByLabelText("Senha")).not.toBeInTheDocument();
   });
-  it("orienta recuperação sem inventar endpoint e remove link sem destino", () => {
+  it("não exibe o botão de recuperação de senha", () => {
     render(<MemoryRouter><Login /></MemoryRouter>);
-    fireEvent.click(screen.getByRole("button", { name: "Esqueceu a senha?" }));
-    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining("não está disponível"));
+    expect(screen.queryByRole("button", { name: "Esqueceu a senha?" })).not.toBeInTheDocument();
     expect(screen.getByText("Solicite seu cadastro ao administrador da sua empresa.")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Solicite aqui" })).not.toBeInTheDocument();
   });
   it("aceita submit de formulário e navega sem espera artificial", async () => {
-    vi.mocked(authService.login).mockResolvedValue({ id: 1, email: "usuario@exemplo.com", nome: "Pessoa", cargo: "ADMIN", token: null });
+    vi.mocked(authService.login).mockResolvedValue({ id: 1, email: "usuario@exemplo.com", nome: "Pessoa", cargo: "ADMIN" });
     render(<MemoryRouter><Routes><Route path="/" element={<Login />} /><Route path="/home" element={<div>Obras autorizadas</div>} /></Routes></MemoryRouter>);
     fireEvent.change(screen.getByLabelText("E-mail"), { target: { value: "usuario@exemplo.com" } });
     fireEvent.change(screen.getByLabelText("Senha"), { target: { value: "senha-ficticia-de-teste" } });

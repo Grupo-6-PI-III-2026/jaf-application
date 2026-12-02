@@ -57,6 +57,11 @@ public class ArmazenamentoS3 implements ArmazenamentoArquivos, DisposableBean {
     }
 
     @Override
+    public byte[] ler(String chave) {
+        return cliente.getObjectAsBytes(GetObjectRequest.builder().bucket(bucket).key(chave).build()).asByteArray();
+    }
+
+    @Override
     public String gerarUrl(String chave, Duration validade) {
         GetObjectRequest leitura = GetObjectRequest.builder()
                 .bucket(bucket)

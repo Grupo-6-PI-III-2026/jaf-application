@@ -1,6 +1,5 @@
 import type { ColaboradorPresenca, DiaPresenca, RegistroPresenca, StatusDia } from "../../Service/Presencas/presencaService";
 import { cargoLabel } from "../../Constants/cargos";
-import { authService } from "../../Service/Auth/Login/authService";
 
 export type Visao = "dia" | "semana" | "mes";
 
@@ -122,10 +121,11 @@ export interface PermissoesPresenca {
   deletar: boolean;
 }
 
-export const permissoesPresenca = (): PermissoesPresenca => ({
-  registrar: authService.hasAuthority("REGISTRAR_PRESENCA"),
-  editar: authService.hasAuthority("EDITAR_PRESENCA"),
-  deletar: authService.hasAuthority("DELETAR_PRESENCA"),
+/** Recebe o `can` do useAuthz: as permissões vêm da sessão validada pelo servidor. */
+export const permissoesPresenca = (can: (permissao: string) => boolean): PermissoesPresenca => ({
+  registrar: can("REGISTRAR_PRESENCA"),
+  editar: can("EDITAR_PRESENCA"),
+  deletar: can("DELETAR_PRESENCA"),
 });
 
 /** Criar exige REGISTRAR_PRESENCA; trocar um registro existente, EDITAR_PRESENCA; apagar, DELETAR_PRESENCA. */

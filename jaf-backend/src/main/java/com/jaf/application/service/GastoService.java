@@ -1,24 +1,25 @@
 package com.jaf.application.service;
 
 import com.jaf.application.armazenamento.ArquivoService;
-import com.jaf.application.armazenamento.TipoArquivo;
 import com.jaf.application.dto.GastoDto;
 import com.jaf.application.enums.Cargo;
 import com.jaf.application.enums.StatusReembolso;
+import com.jaf.application.enums.MetodoPagamento;
 import com.jaf.application.exceptions.BadRequest;
 import com.jaf.application.exceptions.Conflict;
 import com.jaf.application.exceptions.Forbidden;
 import com.jaf.application.exceptions.NotFoundException;
+import com.jaf.application.exceptions.StaleVersion;
 import com.jaf.application.model.AlocacaoObra;
 import com.jaf.application.model.Funcionario;
 import com.jaf.application.model.Gasto;
+import com.jaf.application.model.NotaFiscal;
 import com.jaf.application.model.Obra;
-import com.jaf.application.model.OcrProcessamento;
 import com.jaf.application.repository.AlocacaoObraRepository;
 import com.jaf.application.repository.FuncionarioRepository;
 import com.jaf.application.repository.GastoRepository;
 import com.jaf.application.repository.GastoFiltro;
-import com.jaf.application.repository.OcrProcessamentoRepository;
+import com.jaf.application.repository.NotaFiscalRepository;
 import com.jaf.application.repository.PagamentoReembolsoRepository;
 import com.jaf.application.repository.ObraRepository;
 import org.springframework.data.domain.Page;
@@ -27,7 +28,6 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
 import java.util.Collections;
@@ -37,16 +37,17 @@ import java.util.Set;
 
 @Service
 public class GastoService {
-    private static final long NOTA_MAX_BYTES = 10L * 1024L * 1024L;
-
     private final GastoRepository gastoRepository;
     private final FuncionarioRepository funcionarioRepository;
     private final ObraRepository obraRepository;
     private final AlocacaoObraRepository alocacaoObraRepository;
     private final AcessoObraService acesso;
     private final PagamentoReembolsoRepository pagamentos;
-    private final OcrProcessamentoRepository processamentos;
+    private final NotaFiscalRepository notas;
     private final ArquivoService arquivos;
+
+    @org.springframework.beans.factory.annotation.Value("${app.gasto.restringir-autor:false}")
+    private boolean restringirAutor;
 
     public GastoService(GastoRepository gastoRepository,
                         FuncionarioRepository funcionarioRepository,
@@ -54,7 +55,7 @@ public class GastoService {
                         AlocacaoObraRepository alocacaoObraRepository,
                         AcessoObraService acesso,
                         PagamentoReembolsoRepository pagamentos,
-                        OcrProcessamentoRepository processamentos,
+                        NotaFiscalRepository notas,
                         ArquivoService arquivos) {
         this.gastoRepository = gastoRepository;
         this.funcionarioRepository = funcionarioRepository;
@@ -62,35 +63,40 @@ public class GastoService {
         this.alocacaoObraRepository = alocacaoObraRepository;
         this.acesso = acesso;
         this.pagamentos = pagamentos;
-        this.processamentos = processamentos;
+        this.notas = notas;
         this.arquivos = arquivos;
     }
 
     @Transactional
     public Gasto criar(GastoDto dto) {
         acesso.exigirObra(dto.getObraId());
+        validarAutoria(dto.getFuncionarioId(), null);
         validarFlag(dto, BigDecimal.ZERO);
         Funcionario funcionario = funcionarioRepository.findById(dto.getFuncionarioId())
                 .orElseThrow(() -> new NotFoundException("Usuario nao encontrado."));
         Obra obra = obraRepository.findById(dto.getObraId())
                 .orElseThrow(() -> new NotFoundException("Obra nao encontrada."));
+        validarStatusObra(obra);
 
-        if (!alocacaoObraRepository.existsByFuncionarioIdAndObraId(funcionario.getId(), obra.getId())) {
+        if (!alocacaoObraRepository.existsAtiva(funcionario.getId(), obra.getId(), java.time.LocalDate.now())) {
             throw new Forbidden("Funcionario nao esta alocado nesta obra e nao pode registrar gastos.");
         }
 
         Gasto gasto = new Gasto();
         gasto.setDescricao(dto.getDescricao());
         gasto.setCategoria(dto.getCategoria());
-        gasto.setMetodoPagamento(dto.getMetodoPagamento());
+        boolean reembolsavel = ehReembolso(dto.getMetodoPagamento());
+        gasto.setMetodoPagamento(reembolsavel ? "REEMBOLSO" : normalizarMetodo(dto.getMetodoPagamento()));
+        gasto.setReembolsavel(reembolsavel);
         gasto.setEtapa(dto.getEtapa());
         gasto.setValor(dto.getValor());
         gasto.setDtGasto(dto.getDtGasto());
-        gasto.setReembolsoConcluido("REEMBOLSO".equals(dto.getMetodoPagamento()) ? false : null);
+        gasto.setReembolsoConcluido(reembolsavel ? false : null);
         gasto.setFuncionario(funcionario);
         gasto.setObra(obra);
-        vincularNotaDoOcr(gasto, dto.getOcrJobId());
-        return gastoRepository.save(gasto);
+        Gasto salvo = gastoRepository.save(gasto);
+        AuditLog.registrar("GASTO_CRIADO", "Gasto", salvo.getId(), null, resumo(salvo));
+        return salvo;
     }
 
     public List<Gasto> listarPorUsuario(String email, Long obraId) {
@@ -121,7 +127,7 @@ public class GastoService {
     }
 
     public Page<Gasto> listarPaginadoPorUsuario(String email, Long obraId, int page, int size, String sortBy, String sortDir, String categoria, String metodoPagamento) {
-        return listarPaginadoFiltrado(obraId, null, categoria, metodoPagamento, null, page, size, sortBy, sortDir);
+        return listarPaginadoFiltrado(obraId, null, categoria, metodoPagamento, null, null, null, page, size, sortBy, sortDir);
     }
 
     public Gasto buscarPorId(Long id) {
@@ -138,11 +144,38 @@ public class GastoService {
             return gasto;
         }
 
-        boolean alocado = alocacaoObraRepository.existsByFuncionarioIdAndObraId(funcionario.getId(), gasto.getObra().getId());
+        boolean alocado = alocacaoObraRepository.existsAtiva(funcionario.getId(), gasto.getObra().getId(), java.time.LocalDate.now());
         if (!alocado) {
             throw new Forbidden("Funcionario nao possui acesso a este gasto.");
         }
         return gasto;
+    }
+
+    private void validarAutoria(Long funcionarioId, Gasto existente) {
+        if (!restringirAutor) return;
+        Funcionario atual = acesso.atual();
+        if (atual.getCargoGlobal() == Cargo.ADMIN || atual.getCargoGlobal() == Cargo.RESPONSAVEL_ADMINISTRATIVO) return;
+        boolean proprio = atual.getId().equals(funcionarioId)
+                && (existente == null || atual.getId().equals(existente.getFuncionario().getId()));
+        if (!proprio) throw new Forbidden("Você só pode lançar ou editar gastos em seu próprio nome.");
+    }
+
+    private void validarStatusObra(Obra obra) {
+        if ("CANCELADA".equals(obra.getStatus())) {
+            throw new Conflict("Obra cancelada não aceita lançamentos de gastos.");
+        }
+        if ("CONCLUIDA".equals(obra.getStatus()) && !acesso.isAdmin()) {
+            throw new Forbidden("Somente administradores podem lançar gastos em obra concluída.");
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Map<Long, BigDecimal> totaisPagos(java.util.Collection<Gasto> lista) {
+        List<Long> ids = lista.stream().filter(Gasto::isReembolsavel).map(Gasto::getId).toList();
+        if (ids.isEmpty()) return java.util.Map.of();
+        return pagamentos.totaisPorGasto(ids).stream().collect(java.util.stream.Collectors.toMap(
+                PagamentoReembolsoRepository.TotalPorGasto::getGastoId,
+                PagamentoReembolsoRepository.TotalPorGasto::getTotalPago));
     }
 
     @Transactional
@@ -151,6 +184,10 @@ public class GastoService {
                 .orElseThrow(() -> new NotFoundException("Gasto nao encontrado."));
         acesso.exigirObra(existente.getObra().getId());
         acesso.exigirObra(dto.getObraId());
+        if (dto.getVersao() != null && !dto.getVersao().equals(existente.getVersao())) {
+            throw new StaleVersion();
+        }
+        validarAutoria(dto.getFuncionarioId(), existente);
         BigDecimal pago = pagamentos.totalPago(id);
         if (pagamentos.existsByGastoId(id)) {
             if (!existente.getFuncionario().getId().equals(dto.getFuncionarioId())
@@ -168,22 +205,27 @@ public class GastoService {
                 .orElseThrow(() -> new NotFoundException("Usuario nao encontrado."));
         Obra obra = obraRepository.findById(dto.getObraId())
                 .orElseThrow(() -> new NotFoundException("Obra nao encontrada."));
+        validarStatusObra(obra);
 
-        if (!alocacaoObraRepository.existsByFuncionarioIdAndObraId(funcionario.getId(), obra.getId())) {
+        if (!alocacaoObraRepository.existsAtiva(funcionario.getId(), obra.getId(), java.time.LocalDate.now())) {
             throw new Forbidden("Funcionario nao esta alocado nesta obra.");
         }
 
+        String antes = resumo(existente);
         existente.setDescricao(dto.getDescricao());
         existente.setCategoria(dto.getCategoria());
-        existente.setMetodoPagamento(dto.getMetodoPagamento());
+        boolean reembolsavel = ehReembolso(dto.getMetodoPagamento());
+        existente.setMetodoPagamento(reembolsavel ? "REEMBOLSO" : normalizarMetodo(dto.getMetodoPagamento()));
+        existente.setReembolsavel(reembolsavel);
         existente.setEtapa(dto.getEtapa());
         existente.setValor(dto.getValor());
         existente.setDtGasto(dto.getDtGasto());
-        existente.setReembolsoConcluido("REEMBOLSO".equals(dto.getMetodoPagamento()) ? pago.compareTo(dto.getValor()) == 0 : null);
+        existente.setReembolsoConcluido(reembolsavel ? pago.compareTo(dto.getValor()) == 0 : null);
         existente.setFuncionario(funcionario);
         existente.setObra(obra);
-        vincularNotaDoOcr(existente, dto.getOcrJobId());
-        return gastoRepository.save(existente);
+        Gasto salvo = gastoRepository.save(existente);
+        AuditLog.registrar("GASTO_ATUALIZADO", "Gasto", salvo.getId(), antes, resumo(salvo));
+        return salvo;
     }
 
     @Transactional
@@ -193,86 +235,94 @@ public class GastoService {
         acesso.exigirObra(gasto.getObra().getId());
         if (pagamentos.existsByGastoId(id))
             throw new Conflict("Gasto possui pagamentos; histórico não pode ser excluído.");
+        String antes = resumo(gasto);
+        // As notas pertencem só a este gasto: saem junto, e os arquivos só depois do commit.
+        List<NotaFiscal> notasDoGasto = notas.findByGastoIdOrderByIdAsc(id);
+        notas.deleteAll(notasDoGasto);
         gastoRepository.deleteById(id);
-        arquivos.removerAposCommit(gasto.getNotaFiscalChave());
+        notasDoGasto.forEach(nota -> arquivos.removerAposCommit(nota.getArquivoChave()));
+        AuditLog.registrar("GASTO_EXCLUIDO", "Gasto", id, antes, null);
     }
 
-    @Transactional
-    public Gasto anexarNotaFiscal(Long id, MultipartFile arquivo) {
-        Gasto gasto = gastoRepository.buscarParaAtualizar(id)
-                .orElseThrow(() -> new NotFoundException("Gasto nao encontrado."));
-        acesso.exigirObra(gasto.getObra().getId());
-        substituirNota(gasto, arquivos.armazenar(arquivo, "notas", TipoArquivo.NOTAS_FISCAIS, NOTA_MAX_BYTES));
-        return gastoRepository.save(gasto);
-    }
-
-    @Transactional
-    public Gasto removerNotaFiscal(Long id) {
-        Gasto gasto = gastoRepository.buscarParaAtualizar(id)
-                .orElseThrow(() -> new NotFoundException("Gasto nao encontrado."));
-        acesso.exigirObra(gasto.getObra().getId());
-        substituirNota(gasto, null);
-        return gastoRepository.save(gasto);
-    }
-
-    public String urlNotaFiscal(Long id, String email) {
-        Gasto gasto = buscarPorIdComEscopo(id, email);
-        if (gasto.getNotaFiscalChave() == null) {
-            throw new NotFoundException("Este gasto não possui nota fiscal anexada.");
-        }
-        return arquivos.gerarUrl(gasto.getNotaFiscalChave());
-    }
-
-    private void vincularNotaDoOcr(Gasto gasto, String ocrJobId) {
-        if (ocrJobId == null || ocrJobId.isBlank()) {
-            return;
-        }
-        String solicitante = acesso.atual().getEmail();
-        OcrProcessamento processamento = processamentos.findById(ocrJobId)
-                .filter(p -> p.getSolicitante().equalsIgnoreCase(solicitante))
-                .orElseThrow(() -> new NotFoundException("Leitura da nota fiscal não encontrada."));
-        String chave = processamento.liberarArquivo();
-        if (chave == null) {
-            throw new Conflict("A nota fiscal desta leitura já foi anexada a outro gasto.");
-        }
-        processamentos.save(processamento);
-        substituirNota(gasto, chave);
-    }
-
-    private void substituirNota(Gasto gasto, String chave) {
-        String anterior = gasto.getNotaFiscalChave();
-        gasto.setNotaFiscalChave(chave);
-        if (anterior != null && !anterior.equals(chave)) {
-            arquivos.removerAposCommit(anterior);
-        }
+    private String resumo(Gasto gasto) {
+        return "valor=" + gasto.getValor() + ", data=" + gasto.getDtGasto() + ", categoria=" + gasto.getCategoria()
+                + ", metodo=" + gasto.getMetodoPagamento() + ", etapa=" + gasto.getEtapa()
+                + ", funcionarioId=" + (gasto.getFuncionario() == null ? null : gasto.getFuncionario().getId())
+                + ", obraId=" + (gasto.getObra() == null ? null : gasto.getObra().getId());
     }
 
     private void validarFlag(GastoDto dto, BigDecimal pago) {
-        boolean concluido = "REEMBOLSO".equals(dto.getMetodoPagamento()) && pago.compareTo(dto.getValor()) == 0;
+        boolean concluido = ehReembolso(dto.getMetodoPagamento()) && pago.compareTo(dto.getValor()) == 0;
         if (Boolean.TRUE.equals(dto.getReembolsoConcluido()) && !concluido)
             throw new BadRequest("Registre a quitação pelo endpoint de reembolsos, não pela flag legada.");
     }
 
+    private boolean ehReembolso(String metodo) {
+        return metodo != null && "REEMBOLSO".equalsIgnoreCase(metodo.trim());
+    }
+
+    private String normalizarMetodo(String metodo) {
+        try {
+            return MetodoPagamento.valueOf(metodo.trim().toUpperCase(java.util.Locale.ROOT)).name();
+        } catch (IllegalArgumentException ex) {
+            throw new BadRequest("Método de pagamento inválido.");
+        }
+    }
+
     private Specification<Gasto> filtro(Long obraId, Long funcionarioId,
-            String categoria, String metodo, StatusReembolso status) {
+            String categoria, String metodo, StatusReembolso status,
+            java.time.LocalDate from, java.time.LocalDate to) {
         Funcionario usuario = acesso.atual();
         Set<Long> permitidas = usuario.getCargoGlobal() == Cargo.ADMIN ? null :
                 alocacaoObraRepository.findByFuncionarioId(usuario.getId()).stream()
                         .map(a -> a.getObra().getId()).collect(java.util.stream.Collectors.toSet());
-        return GastoFiltro.criar(permitidas, obraId, funcionarioId, categoria, metodo, status);
+        return GastoFiltro.criar(permitidas, obraId, funcionarioId, categoria, metodo, status, from, to);
+    }
+
+    public List<Gasto> listarFiltrado(Long obraId, Long funcionarioId, String categoria, String metodo,
+            StatusReembolso status, java.time.LocalDate from, java.time.LocalDate to) {
+        validarPeriodo(from, to);
+        return gastoRepository.findAll(filtro(obraId, funcionarioId, categoria, metodo, status, from, to));
     }
 
     public List<Gasto> listarFiltrado(Long obraId, Long funcionarioId, String categoria, String metodo,
             StatusReembolso status) {
-        return gastoRepository.findAll(filtro(obraId, funcionarioId, categoria, metodo, status));
+        return listarFiltrado(obraId, funcionarioId, categoria, metodo, status, null, null);
+    }
+
+    public Page<Gasto> listarPaginadoFiltrado(Long obraId, Long funcionarioId, String categoria, String metodo,
+            StatusReembolso status, java.time.LocalDate from, java.time.LocalDate to,
+            int page, int size, String sortBy, String sortDir) {
+        return listarPaginadoFiltrado(obraId, funcionarioId, categoria, metodo, status, from, to, null,
+                page, size, sortBy, sortDir);
+    }
+
+    public Page<Gasto> listarPaginadoFiltrado(Long obraId, Long funcionarioId, String categoria, String metodo,
+            StatusReembolso status, java.time.LocalDate from, java.time.LocalDate to, String busca,
+            int page, int size, String sortBy, String sortDir) {
+        validarPeriodo(from, to);
+        if (page < 0 || size < 1 || size > 200 || !Set.of("id", "dtGasto", "valor", "descricao", "categoria", "metodoPagamento", "etapa").contains(sortBy)
+                || !("asc".equalsIgnoreCase(sortDir) || "desc".equalsIgnoreCase(sortDir)))
+            throw new BadRequest("Paginação ou ordenação inválida (size: 1 a 200).");
+        Specification<Gasto> especificacao = filtro(obraId, funcionarioId, categoria, metodo, status, from, to);
+        if (busca != null && !busca.isBlank()) {
+            especificacao = especificacao.and(GastoFiltro.busca(busca));
+        }
+        // O desempate por id mantém a ordem estável entre páginas quando o campo de ordenação se repete.
+        Sort ordem = Sort.by(Sort.Direction.fromString(sortDir), sortBy);
+        if (!"id".equals(sortBy)) ordem = ordem.and(Sort.by(Sort.Direction.DESC, "id"));
+        return gastoRepository.findAll(especificacao, PageRequest.of(page, size, ordem));
     }
 
     public Page<Gasto> listarPaginadoFiltrado(Long obraId, Long funcionarioId, String categoria, String metodo,
             StatusReembolso status, int page, int size, String sortBy, String sortDir) {
-        if (page < 0 || size < 1 || size > 200 || !Set.of("id", "dtGasto", "valor", "descricao", "categoria", "metodoPagamento", "etapa").contains(sortBy)
-                || !("asc".equalsIgnoreCase(sortDir) || "desc".equalsIgnoreCase(sortDir)))
-            throw new BadRequest("Paginação ou ordenação inválida (size: 1 a 200).");
-        return gastoRepository.findAll(filtro(obraId, funcionarioId, categoria, metodo, status),
-                PageRequest.of(page, size, Sort.by(Sort.Direction.fromString(sortDir), sortBy)));
+        return listarPaginadoFiltrado(obraId, funcionarioId, categoria, metodo, status, null, null,
+                page, size, sortBy, sortDir);
+    }
+
+    private void validarPeriodo(java.time.LocalDate from, java.time.LocalDate to) {
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new BadRequest("A data inicial não pode ser posterior à data final.");
+        }
     }
 }

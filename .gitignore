@@ -4,6 +4,9 @@ uploads/fotos/
 _bmad 
 _bmad-output
 .agents
+*.mv.db
+*.trace.db
+hs_err_pid*.log
 
 # Terraform
 terraform.tfvars

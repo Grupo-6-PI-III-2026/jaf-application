@@ -6,7 +6,6 @@ import com.jaf.application.dto.PresencaListarDto;
 import com.jaf.application.dto.PresencaRegistrosRequest;
 import com.jaf.application.dto.PresencaResponseDto;
 import com.jaf.application.dto.PresencaResumoDto;
-import com.jaf.application.enums.Cargo;
 import com.jaf.application.enums.Permissao;
 import com.jaf.application.enums.StatusPresencaDia;
 import com.jaf.application.exceptions.BadRequest;
@@ -37,6 +36,7 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Service
+@Transactional
 public class PresencaService {
     private static final DateTimeFormatter DATA_BR = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     /** Cerca de três meses: o quadro tem uma coluna por dia. */
@@ -104,7 +104,10 @@ public class PresencaService {
         List<AlocacaoObra> alocacoes = alocacaoObraRepository.findByObraId(obraId);
         
         // Buscar presenças já registradas para esta data
-        List<Presenca> presencasExistentes = presencaRepository.findByObraIdAndData(obraId, data);
+        // Indexa por funcionário uma única vez, em vez de varrer a lista para cada alocado.
+        Map<Long, Presenca> presencaPorFuncionario = new HashMap<>();
+        presencaRepository.findByObraIdAndData(obraId, data)
+                .forEach(p -> presencaPorFuncionario.putIfAbsent(p.getFuncionario().getId(), p));
         
         return alocacoes.stream()
             .filter(a -> alocadoNaData(a, data))
@@ -113,9 +116,7 @@ public class PresencaService {
             PresencaListarDto dto = new PresencaListarDto();
             
             // Buscar presença existente para este funcionário nesta data
-            Optional<Presenca> presencaOpt = presencasExistentes.stream()
-                    .filter(p -> p.getFuncionario().getId().equals(alocacao.getFuncionario().getId()))
-                    .findFirst();
+            Optional<Presenca> presencaOpt = Optional.ofNullable(presencaPorFuncionario.get(alocacao.getFuncionario().getId()));
             
             if (presencaOpt.isPresent()) {
                 Presenca presenca = presencaOpt.get();
@@ -152,7 +153,7 @@ public class PresencaService {
             throw new BadRequest("A data final deve ser maior ou igual à data inicial.");
         }
 
-        Map<Long, Cargo> cargoPorFuncionario = alocacaoObraRepository.findByObraId(obraId).stream()
+        Map<Long, com.jaf.application.enums.FuncaoObra> cargoPorFuncionario = alocacaoObraRepository.findByObraId(obraId).stream()
                 .collect(Collectors.toMap(
                         a -> a.getFuncionario().getId(),
                         AlocacaoObra::getCargo,
@@ -170,7 +171,7 @@ public class PresencaService {
                     dto.setId(presenca.getId());
                     dto.setFuncionarioId(presenca.getFuncionario().getId());
                     dto.setFuncionarioNome(presenca.getFuncionario().getNome());
-                    Cargo cargo = cargoPorFuncionario.get(presenca.getFuncionario().getId());
+                    com.jaf.application.enums.FuncaoObra cargo = cargoPorFuncionario.get(presenca.getFuncionario().getId());
                     dto.setFuncionarioCargo(cargo != null ? cargo.name() : "");
                     dto.setData(presenca.getData());
                     dto.setPresente(presenca.getPresente());
@@ -375,11 +376,11 @@ public class PresencaService {
     private String cargoNoPeriodo(Funcionario funcionario, List<AlocacaoObra> alocacoes, LocalDate from, LocalDate to) {
         Comparator<AlocacaoObra> maisRecente = Comparator.comparing(
                 AlocacaoObra::getDtInicio, Comparator.nullsFirst(Comparator.naturalOrder()));
-        Cargo cargo = alocacoes.stream().filter(a -> a.getCargo() != null && sobrepoePeriodo(a, from, to)).max(maisRecente)
+        // A função na obra (FuncaoObra) e o cargo global (Cargo) são enums diferentes; o quadro só exibe o nome.
+        return alocacoes.stream().filter(a -> a.getCargo() != null && sobrepoePeriodo(a, from, to)).max(maisRecente)
                 .or(() -> alocacoes.stream().filter(a -> a.getCargo() != null).max(maisRecente))
-                .map(AlocacaoObra::getCargo)
-                .orElse(funcionario.getCargoGlobal());
-        return cargo != null ? cargo.name() : "";
+                .map(a -> a.getCargo().name())
+                .orElse(funcionario.getCargoGlobal() != null ? funcionario.getCargoGlobal().name() : "");
     }
 
     private String nomeOuPadrao(List<AlocacaoObra> alocacoes) {

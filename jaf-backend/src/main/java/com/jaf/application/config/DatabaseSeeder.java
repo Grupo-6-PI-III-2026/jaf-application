@@ -7,12 +7,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.context.annotation.Profile;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.math.BigDecimal;
 
 @Component
-@ConditionalOnProperty(name = "app.seed.enabled", havingValue = "true", matchIfMissing = true)
+@Profile("dev")
+@ConditionalOnProperty(name = "app.seed.enabled", havingValue = "true")
 public class DatabaseSeeder implements ApplicationRunner {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(DatabaseSeeder.class);
@@ -88,7 +90,7 @@ public class DatabaseSeeder implements ApplicationRunner {
                 INSERT INTO obra (titulo, orcamento, status, dt_inicio, dt_termino_previsto)
                 SELECT ?, ?, ?, ?, ?
                 WHERE NOT EXISTS (SELECT 1 FROM obra WHERE titulo = ?)
-                """, titulo, orcamento, status, dataInicio, dataTermino, titulo);
+                """, titulo, new java.math.BigDecimal(orcamento), status, dataInicio, dataTermino, titulo);
     }
 
     private void seedAlocacoes() {
@@ -98,10 +100,10 @@ public class DatabaseSeeder implements ApplicationRunner {
         inserirAlocacao("rafael.pereira@jaf.com", "Obra Osasco", "ENGENHEIRO");
         inserirAlocacao("isac.newton@jaf.com", "Obra Osasco", "PEDREIRO");
         inserirAlocacao("carlos.silva@jaf.com", "Residencial Morumbi", "ENGENHEIRO");
-        inserirAlocacao("marina.costa@jaf.com", "Residencial Morumbi", "RESPONSAVEL_ADMINISTRATIVO");
+        inserirAlocacao("marina.costa@jaf.com", "Residencial Morumbi", "GESTOR_OBRA");
         inserirAlocacao("pedro.santos@jaf.com", "Comercial Pinheiros", "ENGENHEIRO");
         inserirAlocacao("lucia.ferreira@jaf.com", "Comercial Pinheiros", "ARQUITETO");
-        inserirAlocacao("roberto.almeida@jaf.com", "Galeria Shopping", "RESPONSAVEL_ADMINISTRATIVO");
+        inserirAlocacao("roberto.almeida@jaf.com", "Galeria Shopping", "GESTOR_OBRA");
         inserirAlocacao("gabriel.junior@jaf.com", "Galeria Shopping", "ENGENHEIRO");
         inserirAlocacao("ana.souza@jaf.com", "Residencial Morumbi", "ENGENHEIRO");
     }

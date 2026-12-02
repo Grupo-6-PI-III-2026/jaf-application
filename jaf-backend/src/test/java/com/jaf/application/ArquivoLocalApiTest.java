@@ -69,7 +69,8 @@ class ArquivoLocalApiTest {
         Files.createDirectories(raiz.resolve("fotos"));
         Files.write(raiz.resolve("fotos/antiga.png"), new byte[]{1});
 
-        mvc.perform(get("/uploads/fotos/antiga.png")).andExpect(status().isForbidden());
-        mvc.perform(get("/uploads/notas/qualquer.pdf")).andExpect(status().isForbidden());
+        // Sem rota pública: quem não está logado recebe 401 (o JSON padrão da autenticação).
+        mvc.perform(get("/uploads/fotos/antiga.png")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/uploads/notas/qualquer.pdf")).andExpect(status().isUnauthorized());
     }
 }

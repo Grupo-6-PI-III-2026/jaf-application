@@ -24,7 +24,6 @@
   padding: 28px 32px;
   background-color: var(--cor-fundo);
   color: var(--cor-texto);
-  min-height: 100vh;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -180,12 +179,18 @@
 }
 
 .cardObraImagem {
+  /* Coluna de tamanho fixo: a foto (position absolute) preenche sem empurrar a altura do card,
+     então fotos verticais ou grandes são cortadas (object-fit: cover) em vez de esticar a página. */
+  position: relative;
   width: 320px;
+  min-height: 240px;
   flex-shrink: 0;
   overflow: hidden;
 }
 
 .cardObraImagem img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -1125,6 +1130,7 @@
 
   .cardObraImagem {
     width: 100%;
+    min-height: 0;
     height: 180px;
   }
 

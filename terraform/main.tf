@@ -82,17 +82,17 @@ module "security_groups" {
 module "ec2" {
   source = "./modules/ec2"
 
-  project_name     = var.project_name
-  environment      = var.environment
-  instance_type    = var.instance_type
+  project_name          = var.project_name
+  environment           = var.environment
+  instance_type         = var.instance_type
   backend_instance_type = var.backend_instance_type
-  ami_id           = data.aws_ami.amazon_linux_2023.id
-  public_key_path  = var.public_key_path
-  use_lab_role     = var.use_lab_role
-  root_volume_size = var.root_volume_size
-  frontend_asg     = var.frontend_asg
-  backend_asg      = var.backend_asg
-  ocr_asg          = var.ocr_asg
+  ami_id                = data.aws_ami.amazon_linux_2023.id
+  public_key_path       = var.public_key_path
+  use_lab_role          = var.use_lab_role
+  root_volume_size      = var.root_volume_size
+  frontend_asg          = var.frontend_asg
+  backend_asg           = var.backend_asg
+  ocr_asg               = var.ocr_asg
 
   # Subnets
   public_subnet_ids          = module.vpc.public_subnet_ids
@@ -120,6 +120,11 @@ module "ec2" {
   db_password    = var.db_password
   jwt_secret     = var.jwt_secret
   jwt_expiration = var.jwt_expiration
+  cookie_secure  = coalesce(var.cookie_secure, var.enable_https)
+  # Origem que o navegador envia; sem ela o login falha com HTTPS no ALB (o backend recebe HTTP).
+  cors_allowed_origins     = var.cors_allowed_origins != "" ? var.cors_allowed_origins : "${var.enable_https ? "https" : "http"}://${module.alb.alb_dns_name}"
+  bootstrap_admin_email    = var.bootstrap_admin_email
+  bootstrap_admin_password = var.bootstrap_admin_password
 
   # OCR assíncrono: broker RabbitMQ e workers
   rabbitmq_user     = var.rabbitmq_user

@@ -26,7 +26,9 @@ import java.util.regex.Pattern;
 @Component
 @ConditionalOnProperty(name = "app.armazenamento.tipo", havingValue = "local", matchIfMissing = true)
 public class ArmazenamentoLocal implements ArmazenamentoArquivos {
-    private static final Pattern CHAVE_VALIDA = Pattern.compile("^[a-z]+/[A-Za-z0-9-]+\\.[a-z0-9]{2,5}$");
+    // Pasta + subpastas opcionais (as notas anexadas antes da unificação ficam em notas/{obra}/{gasto}/{hash}.ext).
+    // Sem "." nos segmentos, então não há como subir de diretório.
+    private static final Pattern CHAVE_VALIDA = Pattern.compile("^[a-z]+(/[A-Za-z0-9-]+)+\\.[a-z0-9]{2,5}$");
     private static final String ALGORITMO = "HmacSHA256";
 
     private final Path raiz;
@@ -50,6 +52,15 @@ public class ArmazenamentoLocal implements ArmazenamentoArquivos {
             Files.write(destino, conteudo, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
         } catch (IOException exception) {
             throw new UncheckedIOException("Falha ao gravar o arquivo " + chave, exception);
+        }
+    }
+
+    @Override
+    public byte[] ler(String chave) {
+        try {
+            return Files.readAllBytes(resolver(chave));
+        } catch (IOException exception) {
+            throw new UncheckedIOException("Falha ao ler o arquivo " + chave, exception);
         }
     }
 

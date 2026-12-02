@@ -3,11 +3,13 @@ package com.jaf.application.service;
 import com.jaf.application.armazenamento.ArquivoService;
 import com.jaf.application.armazenamento.TipoArquivo;
 import com.jaf.application.dto.ObraDto;
+import com.jaf.application.dto.ObraUpdateDto;
 import com.jaf.application.enums.Cargo;
 import com.jaf.application.exceptions.BadRequest;
 import com.jaf.application.exceptions.Conflict;
 import com.jaf.application.exceptions.Forbidden;
 import com.jaf.application.exceptions.NotFoundException;
+import com.jaf.application.exceptions.StaleVersion;
 import com.jaf.application.model.AlocacaoObra;
 import com.jaf.application.model.Funcionario;
 import com.jaf.application.model.Obra;
@@ -16,19 +18,23 @@ import com.jaf.application.repository.FuncionarioRepository;
 import com.jaf.application.repository.ObraRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.math.BigDecimal;
 
 @Service
+@Transactional
 public class ObraService {
     private static final Logger logger = LoggerFactory.getLogger(ObraService.class);
     private static final long FOTO_MAX_BYTES = 5L * 1024L * 1024L;
@@ -49,7 +55,23 @@ public class ObraService {
     }
 
     public Obra criar(ObraDto dto) {
+        return criar(dto, null, false);
+    }
+
+    public Obra criar(ObraDto dto, Funcionario criador, boolean podeAlocar) {
         logger.info("Tentando criar nova obra: {}", dto.getTitulo());
+
+        Funcionario responsavel = null;
+        if (dto.getResponsavelId() != null) {
+            if (!podeAlocar) {
+                throw new Forbidden("Você não tem permissão para alocar o responsável da obra.");
+            }
+            responsavel = funcionarioRepository.findById(dto.getResponsavelId())
+                    .orElseThrow(() -> new NotFoundException("Usuario nao encontrado."));
+            if (!responsavel.isAtivo()) {
+                throw new Conflict("O responsável selecionado está inativo.");
+            }
+        }
 
         if (obraRepository.existsByTitulo(dto.getTitulo())) {
             logger.warn("Tentativa de criar obra com título duplicado: {}", dto.getTitulo());
@@ -63,13 +85,34 @@ public class ObraService {
 
         Obra obra = new Obra();
         obra.setTitulo(dto.getTitulo());
-        obra.setOrcamento(dto.getOrcamento());
+        obra.setOrcamento(new BigDecimal(dto.getOrcamento()));
         obra.setStatus(dto.getStatus());
         obra.setDtInicio(dto.getDtInicio());
         obra.setDtTerminoPrevisto(dto.getDtTerminoPrevisto());
         Obra salva = obraRepository.save(obra);
+        if (responsavel != null) {
+            alocar(salva, responsavel);
+        }
+        if (criador != null && criador.getCargoGlobal() != Cargo.ADMIN
+                && (responsavel == null || !responsavel.getId().equals(criador.getId()))) {
+            alocar(salva, criador);
+        }
         logger.info("Obra criada com sucesso: ID={}, Titulo={}", salva.getId(), salva.getTitulo());
         return salva;
+    }
+
+    private void alocar(Obra obra, Funcionario funcionario) {
+        AlocacaoObra alocacao = new AlocacaoObra();
+        alocacao.setFuncionario(funcionario);
+        alocacao.setObra(obra);
+        alocacao.setCargo(com.jaf.application.enums.FuncaoObra.GESTOR_OBRA);
+        alocacao.setDtInicio(java.time.LocalDate.now());
+        alocacaoObraRepository.save(alocacao);
+    }
+
+    public Funcionario buscarFuncionario(String email) {
+        return funcionarioRepository.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> new NotFoundException("Usuario nao encontrado."));
     }
 
     public List<Obra> listarPorUsuario(String email) {
@@ -94,8 +137,8 @@ public class ObraService {
         Funcionario funcionario = funcionarioRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new NotFoundException("Usuario nao encontrado."));
 
-        Sort sort = sortDir.equalsIgnoreCase("desc") ? Sort.by(sortBy).descending() : Sort.by(sortBy).ascending();
-        Pageable pageable = PageRequest.of(page, size, sort);
+        Pageable pageable = PaginacaoUtil.validar(page, size, sortBy, sortDir,
+                Set.of("id", "titulo", "status", "dtInicio", "dtTerminoPrevisto"), 100);
 
         if (funcionario.getCargoGlobal() == Cargo.ADMIN) {
             if (status != null && !status.isEmpty()) {
@@ -127,7 +170,7 @@ public class ObraService {
             return obra;
         }
 
-        boolean alocado = alocacaoObraRepository.existsByFuncionarioIdAndObraId(funcionario.getId(), id);
+        boolean alocado = alocacaoObraRepository.existsAtiva(funcionario.getId(), id, java.time.LocalDate.now());
         if (!alocado) {
             throw new Forbidden("Funcionario nao esta alocado nesta obra.");
         }
@@ -139,20 +182,48 @@ public class ObraService {
                 .orElseThrow(() -> new NotFoundException("Obra nao encontrada."));
     }
 
-    public Obra atualizar(Long id, ObraDto dto) {
+    public Obra atualizar(Long id, ObraDto dto, boolean admin) {
         Obra existente = obraRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Obra nao encontrada."));
+        validarVersao(dto.getVersao(), existente);
+
+        if (dto.getDtTerminoPrevisto().isBefore(dto.getDtInicio())) {
+            throw new BadRequest("Data de término prevista deve ser posterior à data de início.");
+        }
+
+        BigDecimal novoOrcamento = new BigDecimal(dto.getOrcamento());
+        if (!admin && existente.getOrcamento().compareTo(novoOrcamento) != 0) {
+            throw new Forbidden("Somente administradores podem alterar o orçamento da obra.");
+        }
+
+        existente.setTitulo(dto.getTitulo());
+        existente.setOrcamento(novoOrcamento);
+        existente.setStatus(dto.getStatus());
+        existente.setDtInicio(dto.getDtInicio());
+        existente.setDtTerminoPrevisto(dto.getDtTerminoPrevisto());
+        return obraRepository.save(existente);
+    }
+
+    public Obra atualizarParcial(Long id, ObraUpdateDto dto) {
+        Obra existente = obraRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Obra nao encontrada."));
+        validarVersao(dto.getVersao(), existente);
 
         if (dto.getDtTerminoPrevisto().isBefore(dto.getDtInicio())) {
             throw new BadRequest("Data de término prevista deve ser posterior à data de início.");
         }
 
         existente.setTitulo(dto.getTitulo());
-        existente.setOrcamento(dto.getOrcamento());
         existente.setStatus(dto.getStatus());
         existente.setDtInicio(dto.getDtInicio());
         existente.setDtTerminoPrevisto(dto.getDtTerminoPrevisto());
         return obraRepository.save(existente);
+    }
+
+    private void validarVersao(Long versao, Obra existente) {
+        if (versao != null && !versao.equals(existente.getVersao())) {
+            throw new StaleVersion();
+        }
     }
 
     public Obra atualizarFoto(Long id, MultipartFile arquivo) {
@@ -181,8 +252,19 @@ public class ObraService {
             throw new NotFoundException("Obra nao encontrada");
         }
 
+        if (alocacaoObraRepository.existsByObraId(id)) {
+            logger.warn("Tentativa de deletar obra com alocações vinculadas: ID={}", id);
+            throw new Conflict("Não é possível excluir esta obra pois existem alocações vinculadas a ela. Remova as alocações antes de excluir a obra.");
+        }
+
         String foto = obraRepository.findById(id).map(Obra::getFotoChave).orElse(null);
-        obraRepository.deleteById(id);
+        try {
+            obraRepository.deleteById(id);
+        } catch (DataIntegrityViolationException e) {
+            logger.warn("Tentativa de deletar obra com registros vinculados: ID={}", id);
+            throw new Conflict("Não é possível excluir esta obra pois existem registros vinculados a ela.");
+        }
+        // Só apaga o arquivo depois do commit: se a exclusão falhar, a foto continua válida.
         arquivos.removerAposCommit(foto);
         logger.info("Obra deletada com sucesso: ID={}", id);
     }

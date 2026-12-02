@@ -179,6 +179,21 @@ arquivos por `/api/arquivos` com URL assinada; não precisa de AWS.
 
 ---
 
+## Endereço público e banco já existente
+
+- **Endereço do sistema (`cors_allowed_origins`):** o backend só aceita POST/PUT/DELETE vindos do
+  endereço que o navegador usa. Sem a variável, vale a URL do ALB (`terraform output alb_url`).
+  Com domínio próprio (HTTPS + ACM), informe-o, por exemplo `cors_allowed_origins = "https://jaf.seudominio.com.br"`;
+  caso contrário o login responde 403.
+- **RDS que já rodava a versão antiga da `main`:** antes do primeiro deploy desta versão, rode uma vez
+  `deploy/ajuste-flyway-bancos-da-main.sql` no banco (remove do histórico do Flyway as V14/V15 antigas,
+  que agora têm outro conteúdo). Banco novo não precisa de nada.
+- Os dados de exemplo (V2, V3, V6) ficam em `db/dev` e não rodam em produção; o backend sobe com
+  `SPRING_FLYWAY_IGNOREMIGRATIONPATTERNS=*:missing` para aceitar bancos que já os tinham aplicado.
+  O primeiro ADMIN vem de `bootstrap_admin_email` / `bootstrap_admin_password`.
+
+---
+
 ## Outputs apos o apply
 
 Para exibir novamente: `terraform output`

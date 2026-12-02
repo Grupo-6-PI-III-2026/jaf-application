@@ -22,7 +22,7 @@ class ArmazenamentoMigrationTest {
                 + "('C', 'c@jaf.com', 'https://externo.com/x.png'), "
                 + "('D', 'd@jaf.com', NULL)");
 
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V14__armazenamento_arquivos.sql")).execute(ds);
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V30__armazenamento_arquivos.sql")).execute(ds);
 
         assertEquals("fotos/1111-aaaa.png", jdbc.queryForObject("SELECT foto_chave FROM funcionario WHERE nome='A'", String.class));
         assertNull(jdbc.queryForObject("SELECT foto_url FROM funcionario WHERE nome='A'", String.class));
@@ -30,7 +30,6 @@ class ArmazenamentoMigrationTest {
         assertNull(jdbc.queryForObject("SELECT foto_url FROM funcionario WHERE nome='C'", String.class));
         assertNull(jdbc.queryForObject("SELECT foto_chave FROM funcionario WHERE nome='C'", String.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM obra WHERE foto_chave IS NOT NULL", Integer.class));
-        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM gasto WHERE nota_fiscal_chave IS NOT NULL", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM ocr_processamento WHERE arquivo_chave IS NOT NULL", Integer.class));
     }
 }

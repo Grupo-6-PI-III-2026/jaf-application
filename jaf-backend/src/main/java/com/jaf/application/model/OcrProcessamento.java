@@ -19,6 +19,10 @@ public class OcrProcessamento {
     @Column(nullable = false)
     private String solicitante;
 
+    // O e-mail pode mudar; o id identifica o dono do job. Registros antigos podem não ter o id.
+    @Column(name = "solicitante_id")
+    private Long solicitanteId;
+
     // Sem @Lob: no PostgreSQL o Hibernate mapearia String @Lob para oid (large object), não TEXT.
     @Column(name = "texto_bruto", columnDefinition = "TEXT")
     private String textoBruto;
@@ -39,12 +43,17 @@ public class OcrProcessamento {
     }
 
     public OcrProcessamento(String id, String solicitante) {
-        this(id, solicitante, null);
+        this(id, solicitante, null, null);
     }
 
-    public OcrProcessamento(String id, String solicitante, String arquivoChave) {
+    public OcrProcessamento(String id, String solicitante, Long solicitanteId) {
+        this(id, solicitante, solicitanteId, null);
+    }
+
+    public OcrProcessamento(String id, String solicitante, Long solicitanteId, String arquivoChave) {
         this.id = id;
         this.solicitante = solicitante;
+        this.solicitanteId = solicitanteId;
         this.arquivoChave = arquivoChave;
         this.status = StatusOcr.PROCESSANDO;
         this.criadoEm = LocalDateTime.now();
@@ -86,8 +95,22 @@ public class OcrProcessamento {
         return solicitante;
     }
 
+    public Long getSolicitanteId() {
+        return solicitanteId;
+    }
+
+    public boolean pertenceA(Long idSolicitante, String emailSolicitante) {
+        if (solicitanteId != null && idSolicitante != null) return solicitanteId.equals(idSolicitante);
+        return solicitante != null && solicitante.equalsIgnoreCase(emailSolicitante);
+    }
+
     public String getTextoBruto() {
         return textoBruto;
+    }
+
+    public void limparTextoBruto() {
+        this.textoBruto = null;
+        this.atualizadoEm = LocalDateTime.now();
     }
 
     public String getMensagemErro() {

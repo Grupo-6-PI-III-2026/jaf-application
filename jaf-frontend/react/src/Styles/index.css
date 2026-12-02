@@ -7,6 +7,9 @@
 }
 
 .app-container {
+    /* Referência para elementos absolutos (ex.: textos só para leitor de tela): sem isso eles se posicionam
+       pela página inteira, esticam o documento e criam uma segunda barra de rolagem além desta. */
+    position: relative;
     height: 100vh;
     width: 100%;
     overflow-x: hidden;
