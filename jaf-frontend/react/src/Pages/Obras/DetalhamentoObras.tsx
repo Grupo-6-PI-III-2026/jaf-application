@@ -144,7 +144,6 @@ export default function DetalhamentoObras() {
   const [ordemFinanceira, setOrdemFinanceira] = useState<"data" | "valor" | "alfabetica">("data");
   const [filtroMetodoPagamento, setFiltroMetodoPagamento] = useState("TODOS");
   const [periodoFinanceiro, setPeriodoFinanceiro] = useState<PeriodoFiltroValue>(periodoFiltroInicial);
-  const [dataSelecionada, setDataSelecionada] = useState<string>(dataHoje());
   const [notaFiscalArquivo, setNotaFiscalArquivo] = useState<File | null>(null);
   const [notaFiscalJobId, setNotaFiscalJobId] = useState<string | null>(null);
   const [processandoNotaFiscal, setProcessandoNotaFiscal] = useState(false);
@@ -693,7 +692,6 @@ export default function DetalhamentoObras() {
         onFechar={() => setControlePresencaAberto(false)}
         obraId={obra.id}
         obraTitulo={obra.titulo}
-        data={dataSelecionada}
       />
 
       {modalEdicaoAberto && (
@@ -935,23 +933,13 @@ export default function DetalhamentoObras() {
         <div className={styles.cabecalhoEsquerda}></div>
         <div className={styles.cabecalhoAcoes}>
           {podeRegistrarPresenca && (
-            <>
-              <input
-                type="date"
-                className={styles.inputDataPresenca}
-                max={dataHoje()}
-                value={dataSelecionada}
-                onChange={(e) => setDataSelecionada(e.target.value)}
-                aria-label="Data do controle de presença"
-              />
-              <button
-                type="button"
-                className={styles.botaoSecundario}
-                onClick={() => setControlePresencaAberto(true)}
-              >
-                Controle de presença
-              </button>
-            </>
+            <button
+              type="button"
+              className={styles.botaoSecundario}
+              onClick={() => setControlePresencaAberto(true)}
+            >
+              Controle de presença
+            </button>
           )}
           {podeCriarGasto && (
             <button type="button" className={styles.botaoPrimario} onClick={() => {

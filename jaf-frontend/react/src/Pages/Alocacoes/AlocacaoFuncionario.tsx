@@ -25,6 +25,7 @@ import { Responsive } from "../../Components/Responsive/Responsive";
 import { authService } from "../../Service/Auth/Login/authService";
 import ImagemComPadrao from "../../Components/ImagemComPadrao/ImagemComPadrao";
 import { IMAGEM_OBRA_PADRAO } from "../../Constants/imagens";
+import { cargoLabel } from "../../Constants/cargos";
 
 const ITENS_POR_PAGINA = 8;
 
@@ -39,22 +40,6 @@ const getIniciais = (nome: string) => {
   return nome.substring(0, 2).toUpperCase();
 };
 
-const CARGO_LABELS: Record<string, string> = {
-  ADMIN: "Administrador",
-  RESPONSAVEL_ADMINISTRATIVO: "Responsável Administrativo",
-  ENGENHEIRO: "Engenheiro",
-  GESTOR_OBRA: "Gestor de Obra",
-  ARQUITETO: "Arquiteto",
-  MESTRE_DE_OBRAS: "Mestre de Obras",
-  OPERADOR_LANCAMENTO: "Operador de Lançamento",
-  PEDREIRO: "Pedreiro",
-  PINTOR: "Pintor",
-  MARCENEIRO: "Marceneiro",
-  GESSEIRO: "Gesseiro",
-};
-
-const cargoLabel = (cargo: string | null | undefined) =>
-  cargo ? (CARGO_LABELS[cargo] ?? cargo.replace(/_/g, " ")) : "Não definido";
 
 const cores = ["#6C63FF", "#FF6584", "#43B89C", "#ffc107", "#9c27b0"];
 

@@ -1,247 +1,202 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarDays, CheckCircle2, CircleSlash, Search, Trash2, UsersRound } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import {
+  CalendarCheck,
+  CheckCheck,
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
+  CircleSlash,
+  Download,
+  Percent,
+  Search,
+} from "lucide-react";
 import { toast } from "sonner";
 import styles from "./GestaoPresenca.module.css";
-import { authService } from "../../Service/Auth/Login/authService";
 import { obraService, type Obra } from "../../Service/Obras/obraService";
-import { presencaService, type Colaborador } from "../../Service/Presencas/presencaService";
-import PeriodoFiltro from "../../Components/PeriodoFiltro/PeriodoFiltro";
+import type { RegistroPresenca, StatusDia } from "../../Service/Presencas/presencaService";
+import { hojeIso } from "../../Components/PeriodoFiltro/periodUtils";
+import { cargoLabel } from "../../Constants/cargos";
+import RegistroDiario from "./RegistroDiario";
+import QuadroPresenca, { LegendaPresenca } from "./QuadroPresenca";
+import { useResumoPresenca } from "./useResumoPresenca";
 import {
-  hojeIso,
-  periodoFiltroInicial,
-  resolverPeriodo,
-  type PeriodoFiltroValue,
-} from "../../Components/PeriodoFiltro/periodUtils";
-import { Responsive } from "../../Components/Responsive/Responsive";
-import { dataValida, erroApi } from "../../Utils/financeiro";
+  VISOES,
+  deslocar,
+  diasNoIntervalo,
+  formatarFrequencia,
+  gerarCsv,
+  intervaloDaVisao,
+  isoValido,
+  mesesDisponiveis,
+  pendenciasComoPresenca,
+  permissoesPresenca,
+  plural,
+  rotuloIntervalo,
+  totalizarEquipe,
+  type Visao,
+} from "./presencaUtils";
 
-const formatarCargoObra = (cargo: string) =>
-  cargo.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (letra) => letra.toUpperCase());
+type Filtro = Extract<StatusDia, "PRESENTE" | "AUSENTE" | "PENDENTE"> | null;
 
-const formatarData = (data: string) =>
-  new Date(`${data}T00:00:00`).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+const ehVisao = (valor: string | null): valor is Visao => VISOES.some((v) => v.valor === valor);
 
 export default function GestaoPresenca() {
+  const [params, setParams] = useSearchParams();
   const [obras, setObras] = useState<Obra[]>([]);
-  const [obraId, setObraId] = useState<number | null>(null);
-  const [data, setData] = useState(hojeIso());
-  const [periodo, setPeriodo] = useState<PeriodoFiltroValue>({
-    ...periodoFiltroInicial(),
-    preset: "HOJE",
-  });
-  const [colaboradores, setColaboradores] = useState<Colaborador[]>([]);
+  const [erroObras, setErroObras] = useState("");
   const [busca, setBusca] = useState("");
-  const [statusFiltro, setStatusFiltro] = useState("TODOS");
-  const [carregando, setCarregando] = useState(true);
-  const [salvandoId, setSalvandoId] = useState<string | null>(null);
-  const [modoPeriodo, setModoPeriodo] = useState(false);
-  const [erro, setErro] = useState("");
+  const [filtro, setFiltro] = useState<Filtro>(null);
+  const [preenchimento, setPreenchimento] = useState<RegistroPresenca[] | null>(null);
 
-  const podeRegistrar = authService.hasAuthority("REGISTRAR_PRESENCA");
-  const podeEditar = authService.hasAuthority("EDITAR_PRESENCA");
-  const podeDeletar = authService.hasAuthority("DELETAR_PRESENCA");
+  const hoje = hojeIso();
+  const permissoes = permissoesPresenca();
+  const somenteLeitura = !permissoes.registrar && !permissoes.editar;
 
-  const obraSelecionada = obras.find((obra) => obra.id === obraId) ?? null;
-  const intervalo = resolverPeriodo(periodo);
+  // Estado de navegação na URL: o link vindo da obra abre direto nela e recarregar mantém a visão.
+  const visao: Visao = ehVisao(params.get("visao")) ? (params.get("visao") as Visao) : "dia";
+  const referencia = isoValido(params.get("data")) ? (params.get("data") as string) : hoje;
+  const obraId = Number(params.get("obra")) || obras[0]?.id || null;
+  const intervalo = intervaloDaVisao(visao, referencia);
+  const ehDia = visao === "dia";
 
-  const chaveLinha = (colaborador: Colaborador) =>
-    `${colaborador.id ?? "n"}-${colaborador.funcionarioId}-${colaborador.data}`;
-
-  const carregarPresencas = useCallback(async () => {
-    if (!obraId) return;
-
-    if (modoPeriodo) {
-      if (!intervalo.from || !intervalo.to || intervalo.from > intervalo.to) {
-        setColaboradores([]);
-        setErro("Informe um período válido, com início não posterior ao fim.");
-        return;
-      }
-      const dados = await presencaService.listarPorObraEPeriodo(obraId, intervalo.from, intervalo.to);
-      setColaboradores(dados);
-      return;
-    }
-
-    if (!dataValida(data, hojeIso())) { setColaboradores([]); setErro("Selecione uma data válida até hoje."); return; }
-    const dados = await presencaService.listarPorObraEData(obraId, data);
-    setColaboradores(dados);
-  }, [obraId, modoPeriodo, intervalo.from, intervalo.to, data]);
+  const { resumo, carregando, erro, recarregar, registrar, limpar } = useResumoPresenca(obraId, intervalo.from, intervalo.to);
 
   useEffect(() => {
-    async function carregarObras() {
-      try {
-        setCarregando(true);
-        const dados = await obraService.listar();
-        setObras(dados);
-        const primeiraObraId = dados[0]?.id ?? null;
-        setObraId(primeiraObraId);
-      } catch (error) {
-        console.error("Erro ao carregar gestão de presença:", error);
-        toast.error("Erro ao carregar controle de presença");
-      } finally {
-        setCarregando(false);
-      }
-    }
-
-    carregarObras();
+    obraService
+      .listar()
+      .then(setObras)
+      .catch(() => {
+        setErroObras("Não foi possível carregar as obras.");
+        toast.error("Erro ao carregar obras");
+      });
   }, []);
 
   useEffect(() => {
-    if (!obraId) return;
-
-    setCarregando(true);
-    setColaboradores([]);
-    setErro("");
-    carregarPresencas()
-      .catch((error) => {
-        console.error("Erro ao atualizar lista de presença:", error);
-        toast.error("Erro ao atualizar lista de presença");
-        setErro("Não foi possível carregar os registros. Altere os filtros para tentar novamente.");
-      })
-      .finally(() => setCarregando(false));
-  }, [obraId, carregarPresencas]);
-
-  const colaboradoresFiltrados = useMemo(() => {
-    const termo = busca.trim().toLowerCase();
-
-    return colaboradores.filter((colaborador) => {
-      const correspondeBusca =
-        !termo ||
-        [colaborador.funcionarioNome, colaborador.funcionarioCargo].some((campo) =>
-          campo.toLowerCase().includes(termo),
-        );
-      const temRegistro = Boolean(colaborador.id);
-      const correspondeStatus =
-        statusFiltro === "TODOS" ||
-        (statusFiltro === "PRESENTES" && colaborador.presente) ||
-        (statusFiltro === "AUSENTES" && temRegistro && !colaborador.presente) ||
-        (statusFiltro === "SEM_REGISTRO" && !temRegistro);
-
-      return correspondeBusca && correspondeStatus;
-    });
-  }, [busca, colaboradores, statusFiltro]);
-
-  const totais = useMemo(() => {
-    const presentes = colaboradores.filter((colaborador) => colaborador.presente).length;
-    const comRegistro = colaboradores.filter((colaborador) => colaborador.id).length;
-
-    return {
-      total: colaboradores.length,
-      presentes,
-      ausentes: comRegistro - presentes,
-      semRegistro: colaboradores.length - comRegistro,
+    if (!preenchimento) return;
+    const fecharComEsc = (evento: KeyboardEvent) => {
+      if (evento.key === "Escape") setPreenchimento(null);
     };
-  }, [colaboradores]);
+    document.addEventListener("keydown", fecharComEsc);
+    return () => document.removeEventListener("keydown", fecharComEsc);
+  }, [preenchimento]);
 
-  async function salvarStatus(colaborador: Colaborador, presente: boolean) {
-    if (!obraId || salvandoId || colaborador.desabilitado) return;
-    if (colaborador.id && colaborador.presente === presente) return;
-    if (modoPeriodo && !colaborador.id) {
-      toast.error("No modo período, use a visão diária para registrar novos pontos");
-      return;
-    }
-    if (!colaborador.id && !podeRegistrar) {
-      toast.error("Você não tem permissão para registrar presença");
-      return;
-    }
-    if (colaborador.id && !podeEditar) {
-      toast.error("Você não tem permissão para editar presença");
-      return;
-    }
-
-    const dataRegistro = modoPeriodo ? colaborador.data : data;
-    if (!dataValida(dataRegistro, hojeIso())) { toast.error("Não é permitido registrar presença futura ou em data inválida"); return; }
-
-    try {
-      setSalvandoId(chaveLinha(colaborador));
-      const payload = {
-        funcionarioId: colaborador.funcionarioId,
-        obraId,
-        data: dataRegistro,
-        presente,
-      };
-
-      if (colaborador.id) {
-        // Alternar mantém horários quando aplicável; ausência limpa horários na API.
-        await presencaService.alternarPresenca(colaborador.id);
-      } else {
-        await presencaService.criarPresenca(payload);
-      }
-
-      await carregarPresencas();
-      toast.success(presente ? "Presença marcada" : "Ausência registrada");
-    } catch (error) {
-      console.error("Erro ao salvar presença:", error);
-      toast.error(erroApi(error, "Não foi possível salvar o registro"));
-    } finally {
-      setSalvandoId(null);
-    }
-  }
-
-  async function excluirRegistro(colaborador: Colaborador) {
-    if (!obraId || !colaborador.id || salvandoId) return;
-    if (!podeDeletar) {
-      toast.error("Você não tem permissão para excluir presença");
-      return;
-    }
-
-    if (!window.confirm(`Excluir registro de ${colaborador.funcionarioNome} em ${colaborador.data}?`)) return;
-    try {
-      setSalvandoId(chaveLinha(colaborador));
-      await presencaService.deletarPresenca(colaborador.id);
-      await carregarPresencas();
-      toast.success("Registro removido");
-    } catch (error) {
-      console.error("Erro ao excluir presença:", error);
-      toast.error("Não foi possível remover o registro");
-    } finally {
-      setSalvandoId(null);
-    }
-  }
-
-  function renderizarStatus(colaborador: Colaborador) {
-    const [texto, classe] = colaborador.id
-      ? colaborador.presente ? ["Presente", styles.presente] : ["Ausente", styles.ausente]
-      : ["Sem registro", styles.semRegistro];
-    return <span className={`${styles.status} ${classe}`}>{texto}</span>;
-  }
-
-  function renderizarAcoes(colaborador: Colaborador) {
-    if (!colaborador.id && !podeRegistrar) return null;
-    const salvando = salvandoId !== null;
-    const semPermissao = !!colaborador.desabilitado || !dataValida(colaborador.data, hojeIso()) || (colaborador.id ? !podeEditar : !podeRegistrar || modoPeriodo);
-
-    return (
-      <div className={styles.acoes}>
-        <button type="button" onClick={() => salvarStatus(colaborador, true)} disabled={salvando || semPermissao}>
-          Presente
-        </button>
-        <button type="button" onClick={() => salvarStatus(colaborador, false)} disabled={salvando || semPermissao}>
-          Ausente
-        </button>
-        {colaborador.id && (
-          <button type="button" className={styles.botaoPerigo} onClick={() => excluirRegistro(colaborador)} disabled={salvando || !podeDeletar} aria-label={`Excluir presença de ${colaborador.funcionarioNome}`}>
-            <Trash2 size={14} />
-          </button>
-        )}
-      </div>
+  function atualizar(mudancas: Record<string, string | null>) {
+    setParams(
+      (atuais) => {
+        const novos = new URLSearchParams(atuais);
+        Object.entries(mudancas).forEach(([chave, valor]) => (valor === null ? novos.delete(chave) : novos.set(chave, valor)));
+        return novos;
+      },
+      { replace: true },
     );
   }
+
+  const obraSelecionada = obras.find((obra) => obra.id === obraId) ?? null;
+  const colaboradores = useMemo(() => resumo?.colaboradores ?? [], [resumo]);
+  const totais = totalizarEquipe(colaboradores);
+  const comFalta = colaboradores.filter((c) => c.dias.some((d) => d.status === "AUSENTE")).length;
+  const comPendencia = colaboradores.filter((c) => c.dias.some((d) => d.status === "PENDENTE")).length;
+
+  const visiveis = useMemo(() => {
+    const termo = busca.trim().toLowerCase();
+    return colaboradores.filter(
+      (c) =>
+        (!termo || `${c.funcionarioNome} ${cargoLabel(c.funcionarioCargo)}`.toLowerCase().includes(termo)) &&
+        (!filtro || c.dias.some((d) => d.status === filtro)),
+    );
+  }, [colaboradores, busca, filtro]);
+
+  // Chamada por exceção no período: as pendências das pessoas na tela viram presença; depois marcam-se só as faltas.
+  const pendenciasVisiveis = pendenciasComoPresenca(visiveis);
+  const pessoasNoPreenchimento = new Set(preenchimento?.map((r) => r.funcionarioId)).size;
+
+  const meses = mesesDisponiveis(hoje, obraSelecionada?.dtInicio);
+  const opcoesMes = meses.some((m) => m.valor === intervalo.from)
+    ? meses
+    : [{ valor: intervalo.from, rotulo: rotuloIntervalo("mes", intervalo) }, ...meses];
+
+  function exportarCsv() {
+    if (!resumo) return;
+    const blob = new Blob([gerarCsv(visiveis, intervalo)], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `presencas-${(obraSelecionada?.titulo ?? "obra").toLowerCase().replace(/[^a-z0-9]+/gi, "-")}-${intervalo.from}-a-${intervalo.to}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function confirmarPreenchimento() {
+    if (preenchimento) registrar(preenchimento);
+    setPreenchimento(null);
+  }
+
+  const noIntervalo = visao === "mes" ? "no mês" : visao === "semana" ? "na semana" : "no dia";
+  const cartoes: { filtro: Filtro; rotulo: string; valor: string; detalhe: string; icone: typeof CalendarCheck; classe?: string }[] = [
+    {
+      filtro: "PRESENTE",
+      rotulo: "Presenças",
+      valor: String(totais.presencas),
+      detalhe: ehDia ? `de ${colaboradores.length} na equipe` : `${diasNoIntervalo(intervalo)} dias ${noIntervalo}`,
+      icone: CalendarCheck,
+    },
+    {
+      filtro: "AUSENTE",
+      rotulo: "Faltas",
+      valor: String(totais.faltas),
+      detalhe: ehDia ? "registradas no dia" : `${plural(comFalta, "pessoa", "pessoas")} com falta`,
+      icone: CircleSlash,
+      classe: totais.faltas ? styles.alertaFalta : "",
+    },
+    {
+      filtro: "PENDENTE",
+      rotulo: "Pendências",
+      valor: String(totais.pendentes),
+      detalhe: ehDia ? "sem registro" : `${plural(comPendencia, "pessoa", "pessoas")} com pendência`,
+      icone: CircleAlert,
+      classe: totais.pendentes ? styles.alertaPendente : "",
+    },
+    {
+      filtro: null,
+      rotulo: "Frequência",
+      valor: formatarFrequencia(totais.frequencia),
+      detalhe: "presenças ÷ dias registrados",
+      icone: Percent,
+    },
+  ];
+
+  const mensagemVazio =
+    colaboradores.length === 0 ? (
+      <>
+        Ninguém alocado nesta obra {ehDia ? "nesta data" : visao === "mes" ? "neste mês" : "nesta semana"}.{" "}
+        {obraId && <Link to={`/obras/${obraId}/alocacoes`}>Gerenciar alocações</Link>}
+      </>
+    ) : (
+      <>
+        Nenhum colaborador corresponde aos filtros.{" "}
+        <button type="button" className={styles.linkBotao} onClick={() => { setBusca(""); setFiltro(null); }}>
+          Limpar filtros
+        </button>
+      </>
+    );
 
   return (
     <section className={styles.pagina} aria-label="Gestão de presença">
       <header className={styles.header}>
-        <div>
-          <span className={styles.eyebrow}>OPERAÇÃO</span>
-          <h1>Gestão de Presença</h1>
-          <p>Registro manual por usuário autenticado: REGISTRAR_PRESENCA permite criar, EDITAR_PRESENCA alterar e DELETAR_PRESENCA excluir. O colaborador não precisa de login; deve estar alocado na obra na data informada.</p>
-        </div>
+        <span className={styles.eyebrow}>OPERAÇÃO</span>
+        <h1>Presenças</h1>
+        <p>
+          Faça a chamada diária da equipe e acompanhe faltas e pendências por semana ou mês.
+          {somenteLeitura && " Você tem acesso somente para consulta."}
+        </p>
       </header>
 
-      <section className={styles.filtros}>
-        <label>Visão<select value={modoPeriodo ? "PERIODO" : "DIA"} onChange={(e) => { setModoPeriodo(e.target.value === "PERIODO"); setStatusFiltro("TODOS"); }}><option value="DIA">Diária</option><option value="PERIODO">Período</option></select></label>
-        <label>
+      <section className={styles.filtros} aria-label="Filtros">
+        <label className={styles.campoObra}>
           Obra
-          <select value={obraId ?? ""} onChange={(evento) => setObraId(Number(evento.target.value))}>
+          <select value={obraId ?? ""} onChange={(e) => atualizar({ obra: e.target.value })} disabled={obras.length === 0}>
+            {obras.length === 0 && <option value="">{erroObras || "Carregando obras..."}</option>}
             {obras.map((obra) => (
               <option key={obra.id} value={obra.id}>
                 {obra.titulo}
@@ -249,61 +204,100 @@ export default function GestaoPresenca() {
             ))}
           </select>
         </label>
-        {!modoPeriodo && (
-          <label>
-            Data
-            <input
-              type="date"
-              value={data}
-              max={hojeIso()}
-              onChange={(evento) => setData(evento.target.value)}
-            />
-          </label>
-        )}
-        <label>
-          Status
-          <select value={statusFiltro} onChange={(evento) => setStatusFiltro(evento.target.value)}>
-            <option value="TODOS">Todos</option>
-            <option value="PRESENTES">Presentes</option>
-            <option value="AUSENTES">Ausentes</option>
-            {!modoPeriodo && <option value="SEM_REGISTRO">Sem registro</option>}
-          </select>
-        </label>
+
+        <div className={styles.campo}>
+          <span id="rotulo-visao">Visão</span>
+          <div className={styles.segmentos} role="group" aria-labelledby="rotulo-visao">
+            {VISOES.map((opcao) => (
+              <button
+                key={opcao.valor}
+                type="button"
+                aria-pressed={visao === opcao.valor}
+                className={visao === opcao.valor ? styles.segmentoAtivo : ""}
+                onClick={() => { setFiltro(null); atualizar({ visao: opcao.valor }); }}
+              >
+                {opcao.rotulo}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className={styles.navegacao}>
+          <button type="button" className={styles.seta} onClick={() => atualizar({ data: deslocar(visao, referencia, -1) })} aria-label="Anterior">
+            <ChevronLeft size={18} />
+          </button>
+          {visao === "mes" ? (
+            <label className={styles.seletorMes}>
+              <span className={styles.srOnly}>Mês</span>
+              <select value={intervalo.from} onChange={(e) => atualizar({ data: e.target.value })}>
+                {opcoesMes.map((mes) => (
+                  <option key={mes.valor} value={mes.valor}>{mes.rotulo}</option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <label className={styles.rotuloData}>
+              <span className={styles.srOnly}>Data de referência</span>
+              <strong>{rotuloIntervalo(visao, intervalo)}</strong>
+              <input
+                type="date"
+                value={referencia}
+                max={hoje}
+                onChange={(e) => isoValido(e.target.value) && atualizar({ data: e.target.value })}
+                onClick={(e) => e.currentTarget.showPicker?.()}
+                title="Escolher data"
+              />
+            </label>
+          )}
+          <button
+            type="button"
+            className={styles.seta}
+            onClick={() => atualizar({ data: deslocar(visao, referencia, 1) })}
+            disabled={intervalo.to >= hoje}
+            aria-label="Próximo"
+          >
+            <ChevronRight size={18} />
+          </button>
+          <button
+            type="button"
+            className={styles.botaoHoje}
+            onClick={() => atualizar({ data: hoje })}
+            disabled={intervalo.from <= hoje && hoje <= intervalo.to}
+          >
+            Hoje
+          </button>
+        </div>
+
         <div className={styles.busca}>
           <Search size={18} />
-          <input
-            value={busca}
-            onChange={(evento) => setBusca(evento.target.value)}
-            placeholder="Buscar colaborador ou função"
-          />
+          <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar colaborador ou função" aria-label="Buscar colaborador ou função" />
         </div>
-        {modoPeriodo && <div className={styles.periodoWrap}>
-          <PeriodoFiltro value={periodo} onChange={setPeriodo} temaEscuro ocultarTodos />
-        </div>}
       </section>
 
-      <section className={styles.metricas}>
-        <div>
-          <UsersRound />
-          <span>Total</span>
-          <strong>{totais.total}</strong>
-        </div>
-        <div>
-          <CheckCircle2 />
-          <span>Presentes</span>
-          <strong>{totais.presentes}</strong>
-        </div>
-        <div>
-          <CircleSlash />
-          <span>Ausentes</span>
-          <strong>{totais.ausentes}</strong>
-        </div>
-        {!modoPeriodo && (
-          <div>
-            <CalendarDays />
-            <span>Sem registro</span>
-            <strong>{totais.semRegistro}</strong>
-          </div>
+      <section className={styles.metricas} aria-label="Resumo">
+        {cartoes.map(({ filtro: alvo, rotulo, valor, detalhe, icone: Icone, classe }) =>
+          alvo ? (
+            <button
+              key={rotulo}
+              type="button"
+              className={`${styles.metrica} ${classe ?? ""} ${filtro === alvo ? styles.metricaAtiva : ""}`}
+              aria-pressed={filtro === alvo}
+              onClick={() => setFiltro(filtro === alvo ? null : alvo)}
+              title={filtro === alvo ? "Mostrar todos" : `Mostrar só quem tem ${rotulo.toLowerCase()}`}
+            >
+              <Icone />
+              <span>{rotulo}</span>
+              <strong>{resumo ? valor : "–"}</strong>
+              <small>{detalhe}</small>
+            </button>
+          ) : (
+            <div key={rotulo} className={styles.metrica}>
+              <Icone />
+              <span>{rotulo}</span>
+              <strong>{resumo ? valor : "–"}</strong>
+              <small>{detalhe}</small>
+            </div>
+          ),
         )}
       </section>
 
@@ -312,95 +306,83 @@ export default function GestaoPresenca() {
           <div>
             <h2>{obraSelecionada?.titulo ?? "Obra"}</h2>
             <p>
-              {modoPeriodo
-                ? "Registros históricos por pessoa e data (não é uma agregação)"
-                : "Selecione Presente ou Ausente na linha da pessoa para salvar o registro manual"}
+              {ehDia
+                ? "Marque Presente ou Falta para cada pessoa. A alteração é salva na hora."
+                : "Clique na célula de uma pessoa para registrar o dia, ou no cabeçalho de um dia para abrir a chamada da equipe."}
             </p>
+            {!ehDia && <LegendaPresenca />}
+          </div>
+          <div className={styles.acoesTabela}>
+            {!ehDia && permissoes.registrar && pendenciasVisiveis.length > 0 && (
+              <button type="button" className={styles.botaoPreencher} onClick={() => setPreenchimento(pendenciasVisiveis)}>
+                <CheckCheck size={16} /> Marcar {plural(pendenciasVisiveis.length, "pendência", "pendências")} como presença
+              </button>
+            )}
+            {resumo && colaboradores.length > 0 && (
+              <button type="button" className={styles.botaoExportar} onClick={exportarCsv}>
+                <Download size={16} /> Exportar CSV
+              </button>
+            )}
           </div>
         </div>
 
-        {erro ? <p role="alert" className={styles.estado}>{erro}</p> : carregando ? (
-          <div className={styles.estado}>Carregando presença...</div>
-        ) : colaboradoresFiltrados.length === 0 ? (
-          <div className={styles.estado}>Nenhum colaborador encontrado para os filtros selecionados.</div>
-        ) : (
-          <>
-          <Responsive max="sm">
-            <ul className={styles.listaCards}>
-              {colaboradoresFiltrados.map((colaborador) => (
-                <li key={chaveLinha(colaborador)} className={styles.itemCard}>
-                  <div className={styles.itemCardTopo}>
-                    <div className={styles.funcionarioCell}>
-                      <span>{colaborador.funcionarioNome.charAt(0).toUpperCase()}</span>
-                      <div>
-                        <strong>{colaborador.funcionarioNome}</strong>
-                        <small>{formatarCargoObra(colaborador.funcionarioCargo)}</small>
-                      </div>
-                    </div>
-                    {renderizarStatus(colaborador)}
-                  </div>
-                  {modoPeriodo && <p>{formatarData(colaborador.data)}</p>}
-                  {renderizarAcoes(colaborador)}
-                </li>
-              ))}
-            </ul>
-          </Responsive>
-          <Responsive min="md">
-          <div className={styles.tabelaScroll}>
-            <table className={styles.tabela}>
-              <thead>
-                <tr>
-                  <th>Colaborador</th>
-                  <th>Função na obra</th>
-                  {modoPeriodo && <th>Data</th>}
-                  <th>Registro</th>
-                  <th>Ações</th>
-                </tr>
-              </thead>
-              <tbody>
-                {colaboradoresFiltrados.map((colaborador) => {
-                  const status = colaborador.id
-                    ? colaborador.presente
-                      ? "Presente"
-                      : "Ausente"
-                    : "Sem registro";
-
-                  return (
-                    <tr key={chaveLinha(colaborador)}>
-                      <td>
-                        <div className={styles.funcionarioCell}>
-                          <span>{colaborador.funcionarioNome.charAt(0).toUpperCase()}</span>
-                          <strong>{colaborador.funcionarioNome}</strong>
-                        </div>
-                      </td>
-                      <td>{formatarCargoObra(colaborador.funcionarioCargo)}</td>
-                      {modoPeriodo && <td>{formatarData(colaborador.data)}</td>}
-                      <td>
-                        <span
-                          className={`${styles.status} ${
-                            colaborador.presente
-                              ? styles.presente
-                              : colaborador.id
-                                ? styles.ausente
-                                : styles.semRegistro
-                          }`}
-                        >
-                          {status}
-                        </span>
-                      </td>
-                      <td>
-                        {renderizarAcoes(colaborador)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        {erro ? (
+          <div role="alert" className={styles.estado}>
+            {erro}{" "}
+            <button type="button" className={styles.linkBotao} onClick={recarregar}>Tentar novamente</button>
           </div>
-          </Responsive>
-          </>
+        ) : carregando || !resumo ? (
+          <div className={styles.estado}>Carregando presenças...</div>
+        ) : ehDia ? (
+          <RegistroDiario
+            colaboradores={visiveis}
+            data={intervalo.from}
+            hoje={resumo.hoje}
+            permissoes={permissoes}
+            onRegistrar={registrar}
+            onLimpar={limpar}
+            mensagemVazio={mensagemVazio}
+          />
+        ) : visiveis.length === 0 ? (
+          <div className={styles.estado}>{mensagemVazio}</div>
+        ) : (
+          <QuadroPresenca
+            colaboradores={visiveis}
+            hoje={resumo.hoje}
+            permissoes={permissoes}
+            onRegistrar={registrar}
+            onLimpar={limpar}
+            onAbrirDia={(data) => { setFiltro(null); atualizar({ visao: "dia", data }); }}
+          />
         )}
       </section>
+
+      {preenchimento && (
+        <div className={styles.dialogoFundo} onClick={() => setPreenchimento(null)}>
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="titulo-preenchimento"
+            aria-describedby="texto-preenchimento"
+            className={styles.dialogo}
+            onClick={(evento) => evento.stopPropagation()}
+          >
+            <h3 id="titulo-preenchimento">Marcar {plural(preenchimento.length, "pendência", "pendências")} como presença?</h3>
+            <p id="texto-preenchimento">
+              Os dias úteis sem registro de <strong>{rotuloIntervalo(visao, intervalo)}</strong> passam a constar como presença para{" "}
+              {plural(pessoasNoPreenchimento, "pessoa", "pessoas")}. Faltas e registros já feitos não mudam. Depois, marque só as faltas que faltarem.
+            </p>
+            <footer>
+              <button type="button" className={styles.botaoCancelar} onClick={() => setPreenchimento(null)}>
+                Cancelar
+              </button>
+              <button type="button" className={styles.botaoConfirmar} onClick={confirmarPreenchimento} autoFocus>
+                Marcar presença
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

@@ -1,6 +1,9 @@
 package com.jaf.application.controller;
 
+import com.jaf.application.dto.PresencaDiaRequest;
 import com.jaf.application.dto.PresencaDto;
+import com.jaf.application.dto.PresencaRegistrosRequest;
+import com.jaf.application.dto.PresencaResumoDto;
 import com.jaf.application.dto.PresencaListarDto;
 import com.jaf.application.dto.PresencaResponseDto;
 import com.jaf.application.service.PresencaService;
@@ -51,6 +54,40 @@ public class PresencaController {
             @RequestParam(required = false) Long funcionarioId) {
         return ResponseEntity.ok(presencaService.listarPorObraEPeriodo(obraId, from, to).stream()
                 .filter(p -> funcionarioId == null || funcionarioId.equals(p.getFuncionarioId())).toList());
+    }
+
+    /** Quadro da obra no período (dia, semana, mês...): status de cada colaborador em cada dia. */
+    @GetMapping("/obra/{obraId}/resumo")
+    @PreAuthorize("hasAuthority('VISUALIZAR_PRESENCAS')")
+    public ResponseEntity<PresencaResumoDto> resumir(
+            @PathVariable Long obraId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return ResponseEntity.ok(presencaService.resumir(obraId, from, to));
+    }
+
+    /**
+     * Define presente/ausente de colaboradores em um ou mais dias (célula, dia da equipe ou mês inteiro).
+     * Idempotente e atômica. Criar exige REGISTRAR_PRESENCA; mudar um registro existente exige EDITAR_PRESENCA.
+     */
+    @PutMapping("/obra/{obraId}/registros")
+    @PreAuthorize("hasAnyAuthority('REGISTRAR_PRESENCA', 'EDITAR_PRESENCA')")
+    public ResponseEntity<Void> registrar(
+            @PathVariable Long obraId,
+            @Valid @RequestBody PresencaRegistrosRequest request) {
+        presencaService.registrar(obraId, request);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Mesmo que {@code PUT /obra/{obraId}/registros}, para um único dia. */
+    @PutMapping("/obra/{obraId}/dia/{data}")
+    @PreAuthorize("hasAnyAuthority('REGISTRAR_PRESENCA', 'EDITAR_PRESENCA')")
+    public ResponseEntity<Void> registrarDia(
+            @PathVariable Long obraId,
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate data,
+            @Valid @RequestBody PresencaDiaRequest request) {
+        presencaService.registrarDia(obraId, data, request);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/{id}")

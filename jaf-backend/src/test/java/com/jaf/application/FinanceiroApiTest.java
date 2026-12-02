@@ -105,4 +105,54 @@ class FinanceiroApiTest {
         mvc.perform(get("/presencas/obra/{id}/data/{data}", fora.getId(), LocalDate.now()).with(usuario(engenheiro, "VISUALIZAR_PRESENCAS")))
                 .andExpect(status().isForbidden());
     }
+    @Test void loteDePresencaGravaVariosDiasDeUmaVez() throws Exception {
+        var hoje = LocalDate.now();
+        // A alocação ganha dtInicio = hoje ao ser salva; recua para "ontem" fazer parte dela.
+        alocacoes.findByFuncionarioIdAndObraId(responsavel.getId(), obra.getId()).forEach(a -> {
+            a.setDtInicio(hoje.minusDays(10)); alocacoes.saveAndFlush(a);
+        });
+        String item = "{\"data\":\"%s\",\"funcionarioId\":" + responsavel.getId() + ",\"presente\":true}";
+        String doisDias = "{\"registros\":[" + item.formatted(hoje.minusDays(1)) + "," + item.formatted(hoje) + "]}";
+        mvc.perform(put("/presencas/obra/{id}/registros", obra.getId()).with(usuario(engenheiro, "VISUALIZAR_PRESENCAS"))
+                .contentType("application/json").content(doisDias)).andExpect(status().isForbidden());
+        mvc.perform(put("/presencas/obra/{id}/registros", obra.getId()).with(usuario(engenheiro, "REGISTRAR_PRESENCA"))
+                .contentType("application/json").content("{\"registros\":[" + item.formatted(hoje.plusDays(1)) + "]}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put("/presencas/obra/{id}/registros", obra.getId()).with(usuario(engenheiro, "REGISTRAR_PRESENCA"))
+                .contentType("application/json").content(doisDias)).andExpect(status().isNoContent());
+
+        mvc.perform(get("/presencas/obra/{id}/resumo", obra.getId()).param("from", hoje.minusDays(1).toString()).param("to", hoje.toString())
+                        .with(usuario(engenheiro, "VISUALIZAR_PRESENCAS")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.colaboradores[?(@.funcionarioId == " + responsavel.getId() + ")].dias[*].status")
+                        .value(org.hamcrest.Matchers.contains("PRESENTE", "PRESENTE")));
+    }
+    @Test void registroDoDiaEhIdempotenteERespeitaPermissaoPorRegistro() throws Exception {
+        var hoje = LocalDate.now();
+        String presente = "{\"registros\":[{\"funcionarioId\":" + engenheiro.getId() + ",\"presente\":true}]}";
+        String falta = presente.replace("true", "false");
+        mvc.perform(put("/presencas/obra/{id}/dia/{data}", obra.getId(), hoje).with(usuario(engenheiro, "VISUALIZAR_PRESENCAS"))
+                .contentType("application/json").content(presente)).andExpect(status().isForbidden());
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(put("/presencas/obra/{id}/dia/{data}", obra.getId(), hoje).with(usuario(engenheiro, "REGISTRAR_PRESENCA"))
+                    .contentType("application/json").content(presente)).andExpect(status().isNoContent());
+        }
+        // Mudar um registro existente exige EDITAR_PRESENCA, mesmo com REGISTRAR_PRESENCA.
+        mvc.perform(put("/presencas/obra/{id}/dia/{data}", obra.getId(), hoje).with(usuario(engenheiro, "REGISTRAR_PRESENCA"))
+                .contentType("application/json").content(falta)).andExpect(status().isForbidden());
+        mvc.perform(put("/presencas/obra/{id}/dia/{data}", obra.getId(), hoje.plusDays(1)).with(usuario(engenheiro, "REGISTRAR_PRESENCA"))
+                .contentType("application/json").content(presente)).andExpect(status().isBadRequest());
+        mvc.perform(put("/presencas/obra/{id}/dia/{data}", obra.getId(), hoje).with(usuario(engenheiro, "REGISTRAR_PRESENCA"))
+                .contentType("application/json").content("{\"registros\":[]}")).andExpect(status().isBadRequest());
+
+        mvc.perform(get("/presencas/obra/{id}/resumo", obra.getId()).param("from", hoje.toString()).param("to", hoje.toString())
+                        .with(usuario(engenheiro, "VISUALIZAR_PRESENCAS")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.colaboradores.length()").value(2))
+                .andExpect(jsonPath("$.colaboradores[?(@.funcionarioId == " + engenheiro.getId() + ")].dias[0].status")
+                        .value(org.hamcrest.Matchers.hasItem("PRESENTE")));
+        var fora = obras.saveAndFlush(new Obra());
+        mvc.perform(get("/presencas/obra/{id}/resumo", fora.getId()).param("from", hoje.toString()).param("to", hoje.toString())
+                .with(usuario(engenheiro, "VISUALIZAR_PRESENCAS"))).andExpect(status().isForbidden());
+    }
 }
