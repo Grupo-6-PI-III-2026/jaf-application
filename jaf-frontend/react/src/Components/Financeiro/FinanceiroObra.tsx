@@ -70,7 +70,7 @@ export default function FinanceiroObra({ obraId, orcamento, revisao = 0 }: { obr
         {orcamento !== undefined && <div><dt>Orçamento planejado (separado)</dt><dd>{moeda(Number(orcamento))}</dd></div>}
       </dl>
       <form className={styles.form} onSubmit={salvar}>
-        <label>Total recebido acumulado<input inputMode="decimal" value={recebido} onChange={(e) => setRecebido(e.target.value)} required disabled={salvando} /></label>
+        <label>Total recebido acumulado<input inputMode="decimal" value={recebido} onChange={(e) => setRecebido(e.target.value)} required disabled={salvando} maxLength={20} /></label>
         <p>Salvar substitui o acumulado; não adiciona uma entrada nem cria histórico de recebimentos.</p>
         <div><button className={styles.botaoPrimario} disabled={salvando}>{salvando ? "Salvando..." : "Salvar total recebido"}</button></div>
       </form>

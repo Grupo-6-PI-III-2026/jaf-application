@@ -229,7 +229,7 @@ export default function NovaObra() {
                 <div className={styles.caixaCampo}>
                   <DollarSign size={18} className={styles.icone} aria-hidden="true" />
                   <input id="orcamento-obra" type="text" inputMode="decimal" placeholder="0,00" value={orcamento}
-                    onChange={(e) => setOrcamento(e.target.value)} className={styles.campo} disabled={isLoading}
+                    onChange={(e) => setOrcamento(e.target.value)} className={styles.campo} disabled={isLoading} maxLength={20}
                     aria-invalid={!!errors.orcamento} aria-describedby={`info-orcamento${errors.orcamento ? " erro-orcamento-obra" : ""}`} />
                 </div>
                 {errors.orcamento && <span id="erro-orcamento-obra" role="alert" className={styles.errorText}>{errors.orcamento}</span>}

@@ -628,7 +628,7 @@ export default function DetalhamentoObras() {
               </label>
               <label>
                 Orçamento
-                <input value={orcamentoEditavel} onChange={(e) => setOrcamentoEditavel(e.target.value)} required inputMode="decimal" />
+                <input value={orcamentoEditavel} onChange={(e) => setOrcamentoEditavel(e.target.value)} required inputMode="decimal" maxLength={20} />
               </label>
               <label>
                 Status
@@ -704,7 +704,7 @@ export default function DetalhamentoObras() {
               </label>
               <label>
                 Valor
-                <input value={valorGasto} onChange={(e) => setValorGasto(e.target.value)} required inputMode="decimal" placeholder="0,00" />
+                <input value={valorGasto} onChange={(e) => setValorGasto(e.target.value)} required inputMode="decimal" placeholder="0,00" maxLength={20} />
               </label>
               <label>
                 Responsável

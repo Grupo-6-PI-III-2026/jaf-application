@@ -160,6 +160,13 @@
   color: #1c1b1b;
   font-family: 'Inter', sans-serif;
   font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.campo[inputMode="decimal"] {
+  max-width: 100%;
 }
 
 .campo::placeholder {

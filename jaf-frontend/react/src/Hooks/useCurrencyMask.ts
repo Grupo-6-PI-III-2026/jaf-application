@@ -1,11 +1,18 @@
 import { useState, useCallback } from "react";
 
+const MAX_DIGITS = 15; // Limita a 15 dígitos (até trilhões)
+
 export function useCurrencyMask(initialValue: string = "") {
   const [value, setValue] = useState(initialValue);
 
   const formatCurrency = useCallback((rawValue: string): string => {
     // Remove tudo que não é dígito
-    const digits = rawValue.replace(/\D/g, "");
+    let digits = rawValue.replace(/\D/g, "");
+
+    // Limita o número de dígitos
+    if (digits.length > MAX_DIGITS) {
+      digits = digits.slice(0, MAX_DIGITS);
+    }
 
     // Se vazio, retorna vazio
     if (digits === "") return "";
