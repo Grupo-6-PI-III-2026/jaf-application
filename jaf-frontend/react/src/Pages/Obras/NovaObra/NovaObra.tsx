@@ -9,7 +9,8 @@ import { alocacaoService } from "../../../Service/Alocacoes/alocacaoService";
 import { funcionarioService } from "../../../Service/Funcionarios/funcionarioService";
 import { authService } from "../../../Service/Auth/Login/authService";
 import type { FuncionarioPermissoes } from "../../../Types/permissoes";
-import { dataValida, erroApi, valorDecimal } from "../../../Utils/financeiro";
+import { dataValida, erroApi } from "../../../Utils/financeiro";
+import { useCurrencyMask } from "../../../Hooks/useCurrencyMask";
 
 interface ErrosFormulario {
   nomeObra?: string;
@@ -42,7 +43,7 @@ export default function NovaObra() {
   const [responsavelId, setResponsavelId] = useState("");
   const [dataInicio, setDataInicio] = useState("");
   const [dataFim, setDataFim] = useState("");
-  const [orcamento, setOrcamento] = useState("");
+  const { value: orcamento, getNumericValue: getOrcamentoValue, setValue: setOrcamento } = useCurrencyMask();
 
   useEffect(() => {
     // A lista só é necessária para alocar; CRIAR_ALOCACAO também autoriza a consulta na API.
@@ -72,7 +73,7 @@ export default function NovaObra() {
     else if (inicioValido && dataFim < dataInicio) {
       nextErrors.dataFim = "A data de término não pode ser anterior à data de início.";
     }
-    if (valorDecimal(orcamento) === null) {
+    if (getOrcamentoValue() === null || getOrcamentoValue()! <= 0) {
       nextErrors.orcamento = "Informe um orçamento positivo com até duas casas decimais.";
     }
     if (podeAlocar && !funcionarios.some((funcionario) => String(funcionario.id) === responsavelId)) {
@@ -98,7 +99,7 @@ export default function NovaObra() {
       try {
         obraCriada = await obraService.criar({
           titulo: nomeObra.trim(),
-          orcamento: String(valorDecimal(orcamento)),
+          orcamento: String(getOrcamentoValue()),
           status,
           dtInicio: dataInicio,
           dtTerminoPrevisto: dataFim,

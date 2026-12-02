@@ -4,7 +4,8 @@ import { financeiroService, type Reembolso } from "../../Service/Financeiro/fina
 import type { Gasto } from "../../Service/Gastos/gastoService";
 import { authService } from "../../Service/Auth/Login/authService";
 import { hojeIso } from "../PeriodoFiltro/periodUtils";
-import { dataValida, erroApi, moeda, valorDecimal } from "../../Utils/financeiro";
+import { dataValida, erroApi, moeda } from "../../Utils/financeiro";
+import { useCurrencyMask } from "../../Hooks/useCurrencyMask";
 import styles from "./Financeiro.module.css";
 
 const CLASSE_STATUS: Record<Reembolso["status"], string> = {
@@ -18,7 +19,7 @@ export default function ReembolsoModal({ gasto, onFechar, onAtualizado }: { gast
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
-  const [valor, setValor] = useState("");
+  const { value: valor, getNumericValue: getValorValue, setValue: setValor } = useCurrencyMask();
   const [data, setData] = useState(hojeIso());
   const [observacao, setObservacao] = useState("");
   const [requerConsulta, setRequerConsulta] = useState(false);
@@ -41,8 +42,8 @@ export default function ReembolsoModal({ gasto, onFechar, onAtualizado }: { gast
   async function registrar(e: FormEvent) {
     e.preventDefault();
     if (!dados || !podePagar || enviando.current || requerConsulta) return;
-    const numero = valorDecimal(valor);
-    if (numero === null || Math.round(numero * 100) > Math.round(dados.saldoPendente * 100)) {
+    const numero = getValorValue();
+    if (numero === null || numero <= 0 || Math.round(numero * 100) > Math.round(dados.saldoPendente * 100)) {
       toast.error("Informe um valor positivo, com até duas casas decimais, não superior ao saldo pendente."); return;
     }
     if (!dataValida(data, hojeIso(), gasto.dtGasto) || observacao.length > 1000) {
