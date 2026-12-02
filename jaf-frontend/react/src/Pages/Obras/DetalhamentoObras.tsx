@@ -152,8 +152,6 @@ export default function DetalhamentoObras() {
   const [notaFiscalJobId, setNotaFiscalJobId] = useState<string | null>(null);
   const [processandoNotaFiscal, setProcessandoNotaFiscal] = useState(false);
   const [mensagemNotaFiscal, setMensagemNotaFiscal] = useState<string | null>(null);
-  const [numeroNotaFiscal, setNumeroNotaFiscal] = useState("");
-  const [cnpjNotaFiscal, setCnpjNotaFiscal] = useState("");
   const [fotoObraArquivo, setFotoObraArquivo] = useState<File | null>(null);
   const [removerFotoObra, setRemoverFotoObra] = useState(false);
   const [novoGasto, setNovoGasto] = useState({
@@ -371,8 +369,6 @@ export default function DetalhamentoObras() {
     setNotaFiscalArquivo(null);
     setNotaFiscalJobId(null);
     setMensagemNotaFiscal(null);
-    setNumeroNotaFiscal("");
-    setCnpjNotaFiscal("");
   }
 
   function selecionarNotaFiscal(arquivo: File | null) {
@@ -516,11 +512,10 @@ export default function DetalhamentoObras() {
         : await gastoService.criar(payload, chaveGasto.atual());
       if (!gastoEditando) chaveGasto.renovar();
       if (notaFiscalArquivo) {
-        const dadosNota = { numero: numeroNotaFiscal, cnpjEmitente: cnpjNotaFiscal };
         try {
           // Com a leitura do OCR concluída, o arquivo já está no servidor e só passa a ser a nota deste gasto.
-          if (notaFiscalJobId) await notaFiscalService.anexarDoOcr(gastoSalvo.id, notaFiscalJobId, dadosNota);
-          else await notaFiscalService.anexar(gastoSalvo.id, notaFiscalArquivo, dadosNota);
+          if (notaFiscalJobId) await notaFiscalService.anexarDoOcr(gastoSalvo.id, notaFiscalJobId);
+          else await notaFiscalService.anexar(gastoSalvo.id, notaFiscalArquivo);
         } catch (error) {
           setGastoEditando(gastoSalvo);
           setRevisaoFinanceira((r) => r + 1);
@@ -851,14 +846,6 @@ export default function DetalhamentoObras() {
                     onChange={(evento) => selecionarNotaFiscal(evento.target.files?.[0] ?? null)}
                   />
                 </label>
-                  <label>
-                    Número (opcional)
-                    <input value={numeroNotaFiscal} onChange={(evento) => setNumeroNotaFiscal(evento.target.value)} maxLength={50} />
-                  </label>
-                  <label>
-                    CNPJ do emitente (opcional)
-                    <input value={cnpjNotaFiscal} onChange={(evento) => setCnpjNotaFiscal(evento.target.value)} maxLength={18} />
-                  </label>
                 <button
                   type="button"
                   className={styles.botaoProcessarNota}

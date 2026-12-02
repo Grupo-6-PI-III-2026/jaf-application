@@ -11,21 +11,21 @@ describe("notaFiscalService", () => {
     vi.mocked(api.post).mockResolvedValue({ data: { id: 1 } });
     const arquivo = new File(["%PDF-1.4"], "nf.pdf", { type: "application/pdf" });
 
-    await notaFiscalService.anexar(3, arquivo, { numero: " 123 ", cnpjEmitente: "" });
+    await notaFiscalService.anexar(3, arquivo);
 
     const [url, corpo, config] = vi.mocked(api.post).mock.calls[0];
     expect(url).toBe("/gastos/3/notas-fiscais");
     expect(config).toEqual(expect.objectContaining({ headers: { "Content-Type": "multipart/form-data" } }));
     const form = corpo as FormData;
     expect(form.get("arquivo")).toBe(arquivo);
-    expect(form.get("numero")).toBe("123");
-    expect(form.has("cnpjEmitente")).toBe(false);
+    // Número e CNPJ não são pedidos na tela.
+    expect([...form.keys()]).toEqual(["arquivo"]);
   });
 
   it("anexa a nota lida pelo OCR sem reenviar o arquivo", async () => {
     vi.mocked(api.post).mockResolvedValue({ data: { id: 2 } });
-    await notaFiscalService.anexarDoOcr(3, "job-1", { numero: "77" });
-    expect(api.post).toHaveBeenCalledWith("/gastos/3/notas-fiscais/ocr", { ocrJobId: "job-1", numero: "77", cnpjEmitente: undefined });
+    await notaFiscalService.anexarDoOcr(3, "job-1");
+    expect(api.post).toHaveBeenCalledWith("/gastos/3/notas-fiscais/ocr", { ocrJobId: "job-1" });
   });
 
   it("obtém a URL temporária da nota", async () => {

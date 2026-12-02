@@ -108,7 +108,13 @@ variable "cookie_secure" {
   description = "Força Secure no cookie JWT; por padrão acompanha enable_https"
   type        = bool
   default     = null
-  nullable     = true
+  nullable    = true
+}
+
+variable "cors_allowed_origins" {
+  description = "Endereço(s) pelos quais o navegador acessa o sistema, separados por vírgula (ex.: https://jaf.exemplo.com.br). Vazio usa a URL do ALB. Com HTTPS no ALB, o backend recebe HTTP e só aceita POST/PUT/DELETE de origens desta lista."
+  type        = string
+  default     = ""
 }
 
 variable "backend_public_access" {

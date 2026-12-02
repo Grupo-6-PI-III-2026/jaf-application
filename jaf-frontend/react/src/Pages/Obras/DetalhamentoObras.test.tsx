@@ -172,7 +172,7 @@ describe("notas fiscais dos gastos", () => {
     await waitFor(() => expect(screen.getByLabelText("Valor")).toHaveValue("50,00"));
     fireEvent.change(screen.getByLabelText("Descrição"), { target: { value: "Cimento" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar gasto" }));
-    await waitFor(() => expect(notaFiscalService.anexarDoOcr).toHaveBeenCalledWith(4, "job-9", expect.anything()));
+    await waitFor(() => expect(notaFiscalService.anexarDoOcr).toHaveBeenCalledWith(4, "job-9"));
     expect(notaFiscalService.anexar).not.toHaveBeenCalled();
     expect(gastoService.criar).not.toHaveBeenCalledWith(expect.objectContaining({ ocrJobId: expect.anything() }), expect.anything());
   });
@@ -182,10 +182,15 @@ describe("notas fiscais dos gastos", () => {
     await abrirNovoGasto();
     fireEvent.change(screen.getByLabelText("Descrição"), { target: { value: "Cimento" } });
     fireEvent.change(screen.getByLabelText("Valor"), { target: { value: "10,00" } });
-    fireEvent.change(screen.getByLabelText("Número (opcional)"), { target: { value: "123" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar gasto" }));
-    await waitFor(() => expect(notaFiscalService.anexar).toHaveBeenCalledWith(4, nota, expect.objectContaining({ numero: "123" })));
+    await waitFor(() => expect(notaFiscalService.anexar).toHaveBeenCalledWith(4, nota));
     expect(notaFiscalService.anexarDoOcr).not.toHaveBeenCalled();
+  });
+
+  it("não pede número nem CNPJ da nota", async () => {
+    await abrirNovoGasto();
+    expect(screen.queryByLabelText(/Número/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/CNPJ/)).not.toBeInTheDocument();
   });
 
   it("se a nota for recusada (ex.: já está em outro gasto), o gasto fica salvo e o motivo aparece", async () => {

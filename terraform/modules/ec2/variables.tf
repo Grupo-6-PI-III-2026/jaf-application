@@ -174,6 +174,11 @@ variable "cookie_secure" {
   default     = false
 }
 
+variable "cors_allowed_origins" {
+  description = "Origens do navegador aceitas pelo backend (APP_CORS_ALLOWED_ORIGINS), separadas por vírgula"
+  type        = string
+}
+
 variable "bootstrap_admin_email" {
   description = "E-mail opcional do administrador inicial"
   type        = string
