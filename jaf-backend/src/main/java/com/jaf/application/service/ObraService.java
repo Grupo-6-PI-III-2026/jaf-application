@@ -28,7 +28,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.math.BigDecimal;
@@ -123,13 +122,10 @@ public class ObraService {
             return obraRepository.findAll();
         }
 
-        List<AlocacaoObra> alocacoes = alocacaoObraRepository.findByFuncionarioId(funcionario.getId());
-        if (alocacoes.isEmpty()) {
+        Set<Long> obraIds = alocacaoObraRepository.findObraIdsAtivas(funcionario.getId(), java.time.LocalDate.now());
+        if (obraIds.isEmpty()) {
             return Collections.emptyList();
         }
-
-        Set<Long> obraIds = new HashSet<>();
-        alocacoes.forEach(alocacao -> obraIds.add(alocacao.getObra().getId()));
         return obraRepository.findByIdIn(obraIds);
     }
 
@@ -147,13 +143,10 @@ public class ObraService {
             return obraRepository.findAll(pageable);
         }
 
-        List<AlocacaoObra> alocacoes = alocacaoObraRepository.findByFuncionarioId(funcionario.getId());
-        if (alocacoes.isEmpty()) {
+        Set<Long> obraIds = alocacaoObraRepository.findObraIdsAtivas(funcionario.getId(), java.time.LocalDate.now());
+        if (obraIds.isEmpty()) {
             return Page.empty();
         }
-
-        Set<Long> obraIds = new HashSet<>();
-        alocacoes.forEach(alocacao -> obraIds.add(alocacao.getObra().getId()));
 
         if (status != null && !status.isEmpty()) {
             return obraRepository.findByIdInAndStatus(obraIds, status, pageable);
@@ -201,7 +194,7 @@ public class ObraService {
         existente.setStatus(dto.getStatus());
         existente.setDtInicio(dto.getDtInicio());
         existente.setDtTerminoPrevisto(dto.getDtTerminoPrevisto());
-        return obraRepository.save(existente);
+        return gravar(existente);
     }
 
     public Obra atualizarParcial(Long id, ObraUpdateDto dto) {
@@ -217,7 +210,12 @@ public class ObraService {
         existente.setStatus(dto.getStatus());
         existente.setDtInicio(dto.getDtInicio());
         existente.setDtTerminoPrevisto(dto.getDtTerminoPrevisto());
-        return obraRepository.save(existente);
+        return gravar(existente);
+    }
+
+    // Grava já: a resposta é montada antes do commit e precisa levar a nova versão do registro.
+    private Obra gravar(Obra obra) {
+        return obraRepository.saveAndFlush(obra);
     }
 
     private void validarVersao(Long versao, Obra existente) {
@@ -230,7 +228,7 @@ public class ObraService {
         Obra obra = buscarPorId(id);
         String anterior = obra.getFotoChave();
         obra.setFotoChave(arquivos.armazenar(arquivo, "obras", TipoArquivo.IMAGENS, FOTO_MAX_BYTES));
-        Obra salva = obraRepository.save(obra);
+        Obra salva = gravar(obra);
         arquivos.removerAposCommit(anterior);
         return salva;
     }
@@ -239,7 +237,7 @@ public class ObraService {
         Obra obra = buscarPorId(id);
         String anterior = obra.getFotoChave();
         obra.setFotoChave(null);
-        Obra salva = obraRepository.save(obra);
+        Obra salva = gravar(obra);
         arquivos.removerAposCommit(anterior);
         return salva;
     }
@@ -260,9 +258,11 @@ public class ObraService {
         String foto = obraRepository.findById(id).map(Obra::getFotoChave).orElse(null);
         try {
             obraRepository.deleteById(id);
+            // Executa o DELETE agora: sem isso a violação só aparece no commit, fora deste try.
+            obraRepository.flush();
         } catch (DataIntegrityViolationException e) {
             logger.warn("Tentativa de deletar obra com registros vinculados: ID={}", id);
-            throw new Conflict("Não é possível excluir esta obra pois existem registros vinculados a ela.");
+            throw new Conflict("Não é possível excluir esta obra pois existem gastos, recebimentos ou outros registros vinculados a ela. Se ela foi encerrada, altere o status para Concluída ou Cancelada.");
         }
         // Só apaga o arquivo depois do commit: se a exclusão falhar, a foto continua válida.
         arquivos.removerAposCommit(foto);

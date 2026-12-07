@@ -31,6 +31,8 @@ import { useDialogs } from "../../Components/Feedback/DialogContext";
 import ImagemComPadrao from "../../Components/ImagemComPadrao/ImagemComPadrao";
 import { IMAGEM_OBRA_PADRAO } from "../../Constants/imagens";
 import { cargoLabel } from "../../Constants/cargos";
+import { statusObraLabel } from "../../Constants/statusObra";
+import { alocacaoNaoEncerrada } from "../../Utils/alocacao";
 
 const ITENS_POR_PAGINA = 8;
 
@@ -112,8 +114,12 @@ export default function AlocacaoFuncionario() {
     setPaginaAtual(1);
   }, [busca, cargoFiltro, periodo]);
 
+  // Quem teve a alocação encerrada sai da equipe e pode ser alocado de novo.
+  const alocacoesAtivas = alocacoes.filter((alocacao) => alocacaoNaoEncerrada(alocacao));
+  const totalEncerradas = alocacoes.length - alocacoesAtivas.length;
+
   const funcionariosDisponiveis = funcionarios.filter(
-    (funcionario) => !alocacoes.some((alocacao) => alocacao.funcionario.id === funcionario.id),
+    (funcionario) => !alocacoesAtivas.some((alocacao) => alocacao.funcionario.id === funcionario.id),
   );
 
   function abrirModalAlocacao() {
@@ -127,7 +133,7 @@ export default function AlocacaoFuncionario() {
 
   const intervalo = resolverPeriodo(periodo);
 
-  const alocacoesFiltradas = alocacoes.filter((alocacao) => {
+  const alocacoesFiltradas = alocacoesAtivas.filter((alocacao) => {
     const termo = busca.trim().toLowerCase();
     const correspondeBusca = !termo || [
       alocacao.funcionario.nome,
@@ -304,7 +310,7 @@ export default function AlocacaoFuncionario() {
         <div className={styles.cardObraInformacoes}>
           <div className={styles.badgeStatus}>
             <span className={styles.badgePonto} />
-            {obra.status.replace(/_/g, " ")}
+            {statusObraLabel(obra.status)}
           </div>
           <div className={styles.cardObraTitulo}>
             <h1>{obra.titulo}</h1>
@@ -319,8 +325,8 @@ export default function AlocacaoFuncionario() {
 
           <div className={styles.equipeRotulo}>EQUIPE RESPONSÁVEL</div>
           <div className={styles.equipe}>
-            {alocacoes.length > 0 ? (
-              alocacoes.map((alocacao, index) => (
+            {alocacoesAtivas.length > 0 ? (
+              alocacoesAtivas.map((alocacao, index) => (
                 <div key={alocacao.id} className={styles.membroCard}>
                   <div
                     className={styles.membroAvatar}
@@ -478,6 +484,7 @@ export default function AlocacaoFuncionario() {
             <span className={styles.paginacaoInfo}>
               Mostrando {alocacoesExibidas.length} de {alocacoesFiltradas.length}{" "}
               funcionários
+              {totalEncerradas > 0 && ` (alocações encerradas não listadas: ${totalEncerradas})`}
             </span>
             <div className={styles.paginacaoBotoes}>
               <button

@@ -10,5 +10,5 @@ public record ObraResumoDto(Long id, String titulo, String status, LocalDate dtI
                             @JsonInclude(JsonInclude.Include.NON_NULL) Responsavel responsavel,
                             @JsonInclude(JsonInclude.Include.NON_NULL) BigDecimal totalGasto,
                             String fotoUrl) {
-    public record Responsavel(Long id, String nome) {}
+    public record Responsavel(Long id, String nome, com.jaf.application.enums.FuncaoObra cargo) {}
 }

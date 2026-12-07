@@ -14,6 +14,13 @@ beforeEach(() => {
   vi.mocked(financeiroService.atualizar).mockResolvedValue({ totalRecebido: 0, totalGasto: 150, saldo: -150 });
 });
 describe("painel financeiro", () => {
+  it("avisa a página depois de salvar o recebido", async () => {
+    const onSalvo = vi.fn();
+    render(<FinanceiroObra obraId={1} onSalvo={onSalvo} />);
+    const input = await screen.findByLabelText("Total recebido acumulado");
+    fireEvent.submit(input.closest("form")!);
+    await waitFor(() => expect(onSalvo).toHaveBeenCalledTimes(1));
+  });
   it("limpa dados anteriores durante carga e erro ao trocar obra", async () => {
     const { rerender } = render(<FinanceiroObra obraId={1} />);
     await screen.findByLabelText("Total recebido acumulado");

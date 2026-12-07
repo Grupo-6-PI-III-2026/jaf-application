@@ -61,7 +61,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
       // 401: não há sessão; a rota privada volta ao login. Outros erros permitem tentar de novo.
       if (statusDe(err) !== 401) {
         logger.erro("Erro ao carregar dados do usuário", err);
-        setError("Nao foi possivel carregar os dados do usuario.");
+        setError("Não foi possível carregar os dados do usuário.");
       }
       return false;
     } finally {

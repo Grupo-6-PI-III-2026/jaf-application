@@ -44,6 +44,10 @@ import { useDialogs } from "../../Components/Feedback/DialogContext";
 import { useCurrencyMask } from "../../Hooks/useCurrencyMask";
 import ImagemComPadrao from "../../Components/ImagemComPadrao/ImagemComPadrao";
 import { FOTO_MAX_BYTES, IMAGEM_OBRA_PADRAO, TIPOS_FOTO_ACEITOS } from "../../Constants/imagens";
+import { cargoLabel } from "../../Constants/cargos";
+import { statusObraLabel } from "../../Constants/statusObra";
+import { CATEGORIAS_GASTO, categoriaLabel } from "../../Constants/categorias";
+import { alocacaoNaoEncerrada, alocacaoVigente } from "../../Utils/alocacao";
 
 const ITENS_POR_PAGINA = 5;
 
@@ -59,9 +63,6 @@ const getIniciais = (nome: string) => {
   }
   return nome.substring(0, 2).toUpperCase();
 };
-
-const cargoLabel = (cargo: string | null | undefined) =>
-  cargo ? cargo.replace(/_/g, " ") : "Não definido";
 
 const STATUS_REEMBOLSO: Record<StatusReembolso, { rotulo: string; classe: string }> = {
   PENDENTE: { rotulo: "Pendente", classe: styles.statusPendente },
@@ -236,7 +237,7 @@ export default function DetalhamentoObras() {
           setNovoGasto((gastoAtual) => ({
             ...gastoAtual,
             funcionarioId:
-              gastoAtual.funcionarioId || String(alocacoesData[0]?.funcionario.id ?? ""),
+              gastoAtual.funcionarioId || String(alocacoesData.find((a) => alocacaoVigente(a))?.funcionario.id ?? ""),
           }));
         }
       } catch (error) {
@@ -246,6 +247,16 @@ export default function DetalhamentoObras() {
         setCarregando(false);
       }
   }, [id, podeVisualizarAlocacoes, setOrcamentoEditavel]);
+
+  // Salvar o recebido muda a versão da obra no servidor; sem recarregar, a próxima edição seria recusada.
+  async function atualizarVersaoObra(idObra: number) {
+    try {
+      const recente = await obraService.buscarPorId(idObra);
+      setObra((atual) => (atual?.id === recente.id ? recente : atual));
+    } catch (error) {
+      logger.erro("Erro ao atualizar os dados da obra", error);
+    }
+  }
 
   const obraId = obra?.id;
   useEffect(() => {
@@ -339,16 +350,30 @@ export default function DetalhamentoObras() {
     }
   }, [podeEditarObra, searchParams]);
 
+  // Atalho vindo do dashboard (?novoGasto=1): abre o formulário assim que a obra certa e a equipe carregam.
+  useEffect(() => {
+    if (searchParams.get("novoGasto") !== "1" || !podeCriarGasto || carregando || !obra || String(obra.id) !== id) return;
+    abrirNovoGasto();
+    setSearchParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, podeCriarGasto, carregando, obra, id]);
+
   useEffect(() => {
     setPaginaAtual(1);
   }, [buscaAplicada, ordemFinanceira, filtroMetodoPagamento, periodoFinanceiro, filtroPessoa, filtroStatus]);
 
-  // Calcular dias restantes
-  const calcularDiasRestantes = () => {
-    if (!obra?.dtTerminoPrevisto) return 0;
-    const diffDays = diasEntreIso(hoje, obra.dtTerminoPrevisto);
-    return diffDays > 0 ? diffDays : 0;
-  };
+  // Negativo significa prazo vencido.
+  const diasParaEntrega = obra?.dtTerminoPrevisto ? diasEntreIso(hoje, obra.dtTerminoPrevisto) : 0;
+  const obraEncerrada = obra?.status === "CONCLUIDA" || obra?.status === "CANCELADA";
+  const entregaAtrasada = !obraEncerrada && diasParaEntrega < 0;
+  const textoEntrega = obraEncerrada
+    ? (obra?.status === "CONCLUIDA" ? "Concluída" : "Cancelada")
+    : entregaAtrasada
+      ? `${-diasParaEntrega} ${diasParaEntrega === -1 ? "dia" : "dias"} de atraso`
+      : `${diasParaEntrega} Dias`;
+
+  const equipeAtual = alocacoes.filter((alocacao) => alocacaoNaoEncerrada(alocacao, hoje));
+  const alocacoesVigentes = alocacoes.filter((alocacao) => alocacaoVigente(alocacao, hoje));
 
   const totalPaginas = totalPaginasServidor;
   const paginaVisivel = Math.min(paginaAtual, Math.max(1, totalPaginas));
@@ -537,7 +562,7 @@ export default function DetalhamentoObras() {
         etapa: "ETAPA 1",
         valor: "",
         dtGasto: dataHoje(),
-        funcionarioId: String(alocacoes[0]?.funcionario.id ?? ""),
+        funcionarioId: String(alocacoesVigentes[0]?.funcionario.id ?? ""),
         reembolsoFuncionario: false,
       });
       toast.success(gastoEditando ? "Gasto atualizado" : "Gasto adicionado à obra");
@@ -602,6 +627,16 @@ export default function DetalhamentoObras() {
     } finally {
       if (!controle.signal.aborted) setProcessandoNotaFiscal(false);
     }
+  }
+
+  function abrirNovoGasto() {
+    setGastoEditando(null);
+    const padrao = { descricao: "", categoria: "MATERIAL", metodoPagamento: "PIX", etapa: "ETAPA 1", valor: "", dtGasto: dataHoje(), funcionarioId: String(alocacoesVigentes[0]?.funcionario.id ?? ""), reembolsoFuncionario: false };
+    let salvo: Partial<typeof padrao> = {};
+    try { salvo = chaveRascunho ? JSON.parse(sessionStorage.getItem(chaveRascunho) ?? "{}") : {}; } catch { salvo = {}; }
+    setNovoGasto({ ...padrao, ...salvo });
+    setValorGasto(salvo.valor ?? "");
+    setModalGastoAberto(true);
   }
 
   function editarGasto(gasto: Gasto) {
@@ -869,8 +904,8 @@ export default function DetalhamentoObras() {
                 Responsável
                 <select value={novoGasto.funcionarioId} onChange={(evento) => atualizarNovoGasto("funcionarioId", evento.target.value)} required>
                   <option value="" disabled>Selecione</option>
-                  {gastoEditando && !alocacoes.some((a) => a.funcionario.id === gastoEditando.funcionario.id) && <option value={gastoEditando.funcionario.id}>{gastoEditando.funcionario.nome}</option>}
-                  {alocacoes.map((alocacao) => (
+                  {gastoEditando && !alocacoesVigentes.some((a) => a.funcionario.id === gastoEditando.funcionario.id) && <option value={gastoEditando.funcionario.id}>{gastoEditando.funcionario.nome}</option>}
+                  {alocacoesVigentes.map((alocacao) => (
                     <option key={alocacao.id} value={alocacao.funcionario.id}>
                       {alocacao.funcionario.nome}
                     </option>
@@ -880,11 +915,11 @@ export default function DetalhamentoObras() {
               <label>
                 Categoria
                 <select value={novoGasto.categoria} onChange={(evento) => atualizarNovoGasto("categoria", evento.target.value)}>
-                  <option value="MATERIAL">Material</option>
-                  <option value="MAO_DE_OBRA">Mão de obra</option>
-                  <option value="TRANSPORTE">Transporte</option>
-                  <option value="EQUIPAMENTO">Equipamento</option>
-                  <option value="IMPREVISTO">Imprevisto</option>
+                  {CATEGORIAS_GASTO.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                  {/* Gasto antigo com categoria fora da lista: mantém o valor gravado em vez de exibir outro. */}
+                  {novoGasto.categoria && !CATEGORIAS_GASTO.some((item) => item.value === novoGasto.categoria) && (
+                    <option value={novoGasto.categoria}>{novoGasto.categoria}</option>
+                  )}
                 </select>
               </label>
               <label>
@@ -922,7 +957,7 @@ export default function DetalhamentoObras() {
 
             <footer className={styles.modalFooter}>
               <button type="button" className={styles.botaoSecundario} onClick={fecharModalGasto}>Cancelar</button>
-              <button type="submit" className={styles.botaoPrimario} disabled={salvandoGasto || processandoNotaFiscal || (!gastoEditando && alocacoes.length === 0)}>
+              <button type="submit" className={styles.botaoPrimario} disabled={salvandoGasto || processandoNotaFiscal || (!gastoEditando && alocacoesVigentes.length === 0)}>
                 {salvandoGasto ? "Salvando..." : "Salvar gasto"}
               </button>
             </footer>
@@ -944,7 +979,7 @@ export default function DetalhamentoObras() {
             </header>
             <div className={styles.modalGrid}>
               <p className={styles.textoModal}>
-                Tem certeza que deseja excluir esta obra? Esta ação é irreversível e todos os dados associados (gastos, alocações, presenças) serão permanentemente removidos.
+                Tem certeza que deseja excluir esta obra? A exclusão é irreversível e só é permitida para obras sem alocações, gastos ou recebimentos vinculados.
               </p>
             </div>
             <footer className={styles.modalFooter}>
@@ -971,15 +1006,7 @@ export default function DetalhamentoObras() {
             </button>
           )}
           {podeCriarGasto && (
-            <button type="button" className={styles.botaoPrimario} onClick={() => {
-              setGastoEditando(null);
-              const padrao = { descricao: "", categoria: "MATERIAL", metodoPagamento: "PIX", etapa: "ETAPA 1", valor: "", dtGasto: dataHoje(), funcionarioId: String(alocacoes[0]?.funcionario.id ?? ""), reembolsoFuncionario: false };
-              let salvo: Partial<typeof padrao> = {};
-              try { salvo = chaveRascunho ? JSON.parse(sessionStorage.getItem(chaveRascunho) ?? "{}") : {}; } catch { salvo = {}; }
-              setNovoGasto({ ...padrao, ...salvo });
-              setValorGasto(salvo.valor ?? "");
-              setModalGastoAberto(true);
-            }}>
+            <button type="button" className={styles.botaoPrimario} onClick={abrirNovoGasto}>
               <Plus size={16} />
               Adicionar gasto
             </button>
@@ -995,7 +1022,7 @@ export default function DetalhamentoObras() {
         <div className={styles.cardObraInformacoes}>
           <div className={styles.badgeStatus}>
             <span className={styles.badgePonto} />
-            {obra.status.replace("_", " ")}
+            {statusObraLabel(obra.status)}
           </div>
           <div className={styles.cardObraTitulo}>
             <h1>{obra.titulo}</h1>
@@ -1021,8 +1048,8 @@ export default function DetalhamentoObras() {
 
           <div className={styles.equipeRotulo}>EQUIPE RESPONSÁVEL</div>
           <div className={styles.equipe}>
-            {alocacoes.length > 0 ? (
-              alocacoes.map((alocacao) => (
+            {equipeAtual.length > 0 ? (
+              equipeAtual.map((alocacao) => (
                 <div key={alocacao.id} className={styles.membroCard}>
                   <div className={styles.membroAvatar} aria-hidden="true">
                     {getIniciais(alocacao.funcionario.nome)}
@@ -1054,11 +1081,11 @@ export default function DetalhamentoObras() {
       </div>
 
       {/* Cards de métricas */}
-      {admin && <FinanceiroObra key={obra.id} obraId={obra.id} orcamento={obra.orcamento} revisao={revisaoFinanceira} />}
+      {admin && <FinanceiroObra key={obra.id} obraId={obra.id} orcamento={obra.orcamento} revisao={revisaoFinanceira} onSalvo={() => void atualizarVersaoObra(obra.id)} />}
       <div className={styles.metricas}>
         <div className={styles.metricaCard}>
           <span className={styles.metricaRotulo}>DIAS PARA ENTREGA</span>
-          <span className={styles.metricaValor}>{calcularDiasRestantes()} Dias</span>
+          <span className={`${styles.metricaValor} ${entregaAtrasada ? styles.metricaAtrasada : ""}`}>{textoEntrega}</span>
           <div className={styles.metricaSubtitulo}>
             <CalendarDays size={13} />
             <span>Entrega prevista: {formatarData(obra.dtTerminoPrevisto)}</span>
@@ -1198,8 +1225,8 @@ export default function DetalhamentoObras() {
                         <dd>{gasto.etapa || "-"}</dd>
                       </div>
                       <div>
-                        <dt>Material</dt>
-                        <dd>{gasto.categoria || "-"}</dd>
+                        <dt>Categoria</dt>
+                        <dd>{categoriaLabel(gasto.categoria) || "-"}</dd>
                       </div>
                     </dl>
                     {renderizarAcoesGasto(gasto)}
@@ -1225,7 +1252,7 @@ export default function DetalhamentoObras() {
                 <th>REEMBOLSO</th>
                 <th>DESCRIÇÃO</th>
                 <th>ETAPA</th>
-                <th>MATERIAL</th>
+                <th>CATEGORIA</th>
                 <th>DATA</th>
                 <th>NOTA</th>
                 <th>AÇÕES</th>
@@ -1258,7 +1285,7 @@ export default function DetalhamentoObras() {
                       <span className={styles.descricao}>{gasto.descricao}</span>
                     </td>
                     <td>{gasto.etapa || "-"}</td>
-                    <td>{gasto.categoria || "-"}</td>
+                    <td>{categoriaLabel(gasto.categoria) || "-"}</td>
                     <td>{formatarData(gasto.dtGasto)}</td>
                     <td><NotasFiscaisGasto gastoId={gasto.id} podeExcluir={admin} vazio={<span className={styles.semReembolso} title="Sem nota fiscal">—</span>} /></td>
                     <td>{renderizarAcoesGasto(gasto)}</td>

@@ -87,6 +87,62 @@ class FinanceiroApiTest {
         mvc.perform(get("/gastos/{id}/reembolsos", gasto.getId()).with(usuario(engenheiro)))
                 .andExpect(status().isForbidden());
     }
+    @Test void alocacaoEncerradaDeixaDeListarObraEGastos() throws Exception {
+        mvc.perform(get("/gastos/paginado").with(usuario(engenheiro, "VISUALIZAR_GASTOS")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+        alocacoes.findByFuncionarioIdAndObraId(engenheiro.getId(), obra.getId()).forEach(a -> {
+            a.setDtInicio(LocalDate.now().minusDays(30)); a.setDtFim(LocalDate.now().minusDays(1)); alocacoes.saveAndFlush(a);
+        });
+        mvc.perform(get("/gastos/paginado").with(usuario(engenheiro, "VISUALIZAR_GASTOS")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(get("/gastos").param("obraId", obra.getId().toString()).with(usuario(engenheiro, "VISUALIZAR_GASTOS")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/obras/paginado").with(usuario(engenheiro, "VISUALIZAR_OBRA")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content.length()").value(0));
+    }
+    @Test void edicaoDevolveAVersaoNovaDaObraEDoGasto() throws Exception {
+        String corpoObra = "{\"titulo\":\"Obra %s\",\"orcamento\":\"9000\",\"status\":\"EM_ANDAMENTO\",\"dtInicio\":\"2026-01-01\",\"dtTerminoPrevisto\":\"2027-12-31\",\"versao\":%d}";
+        long versaoObra = obra.getVersao();
+        mvc.perform(put("/obras/{id}", obra.getId()).with(usuario(admin, "EDITAR_OBRA")).with(csrf()).contentType("application/json")
+                .content(corpoObra.formatted("editada", versaoObra)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.versao").value(versaoObra + 1));
+        mvc.perform(put("/obras/{id}", obra.getId()).with(usuario(admin, "EDITAR_OBRA")).with(csrf()).contentType("application/json")
+                .content(corpoObra.formatted("editada de novo", versaoObra + 1)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.versao").value(versaoObra + 2));
+        long versaoGasto = gasto.getVersao();
+        String corpoGasto = "{\"descricao\":\"Corrigido\",\"categoria\":\"Teste\",\"metodoPagamento\":\"REEMBOLSO\",\"etapa\":\"ETAPA 1\",\"valor\":100,"
+                + "\"dtGasto\":\"" + LocalDate.now() + "\",\"funcionarioId\":" + engenheiro.getId() + ",\"obraId\":" + obra.getId() + ",\"versao\":" + versaoGasto + "}";
+        mvc.perform(put("/gastos/{id}", gasto.getId()).with(usuario(admin, "EDITAR_GASTO")).with(csrf()).contentType("application/json").content(corpoGasto))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.versao").value(versaoGasto + 1));
+    }
+    @Test void rotaDesconhecidaEMetodoErradoNaoViramErro500() throws Exception {
+        mvc.perform(get("/nao-existe").with(usuario(admin))).andExpect(status().isNotFound());
+        mvc.perform(delete("/gastos/paginado/x/y").with(usuario(admin)).with(csrf())).andExpect(status().isNotFound());
+        mvc.perform(post("/obras/{id}/financeiro", obra.getId()).with(usuario(admin)).with(csrf())).andExpect(status().isMethodNotAllowed());
+    }
+    @Test void gastoRecusaDataAbsurdaEEtapaInexistente() throws Exception {
+        String corpo = "{\"descricao\":\"X\",\"categoria\":\"Teste\",\"metodoPagamento\":\"PIX\",\"etapa\":\"%s\",\"valor\":10,"
+                + "\"dtGasto\":\"%s\",\"funcionarioId\":" + engenheiro.getId() + ",\"obraId\":" + obra.getId() + "}";
+        for (String invalido : List.of(corpo.formatted("ETAPA 1", "1900-01-01"), corpo.formatted("", LocalDate.now()),
+                corpo.formatted("ETAPA 9", LocalDate.now()))) {
+            mvc.perform(post("/gastos").with(usuario(admin, "CRIAR_GASTO")).with(csrf()).contentType("application/json").content(invalido))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+    @Test void alocacaoRecusaSobreposicaoNaEdicaoEEncerramentoAntesDoInicio() throws Exception {
+        var hoje = LocalDate.now();
+        var atual = alocacoes.findByFuncionarioIdAndObraId(engenheiro.getId(), obra.getId()).get(0);
+        atual.setDtInicio(hoje.minusDays(30)); atual.setDtFim(hoje); alocacoes.saveAndFlush(atual);
+        var futura = new AlocacaoObra(); futura.setFuncionario(engenheiro); futura.setObra(obra); futura.setCargo(Cargo.ENGENHEIRO);
+        futura.setDtInicio(hoje.plusDays(10)); futura = alocacoes.saveAndFlush(futura);
+        String corpo = "{\"funcionarioId\":" + engenheiro.getId() + ",\"obraId\":" + obra.getId()
+                + ",\"cargoNaObra\":\"" + atual.getCargo().name() + "\",\"dtInicio\":\"" + hoje.minusDays(30) + "\"}";
+        mvc.perform(put("/alocacoes/{id}", atual.getId()).with(usuario(admin, "EDITAR_ALOCACAO")).with(csrf())
+                        .contentType("application/json").content(corpo))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("sobrepõe")));
+        mvc.perform(patch("/alocacoes/{id}/encerrar", futura.getId()).with(usuario(admin, "EDITAR_ALOCACAO")).with(csrf()))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("ainda não começou")));
+    }
     @Test void datasDecimaisEStatusInvalidosRetornam400() throws Exception {
         mvc.perform(get("/presencas/obra/{id}/data/2026-02-30", obra.getId()).with(usuario(admin, "VISUALIZAR_PRESENCAS")))
                 .andExpect(status().isBadRequest());

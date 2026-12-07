@@ -1,9 +1,10 @@
-import { BarChart3, FileText, Pencil, MapPin, Plus } from "lucide-react";
+import { BarChart3, FileText, Pencil, Plus, Users } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import styles from "./CardObra.module.css";
 import { useAuthz } from "../../Hooks/useAuthz";
 import ImagemComPadrao from "../ImagemComPadrao/ImagemComPadrao";
 import { IMAGEM_OBRA_PADRAO } from "../../Constants/imagens";
+import { statusObraLabel } from "../../Constants/statusObra";
 
 type Props = {
   id?: number;
@@ -22,8 +23,6 @@ const formatarMoeda = (valor: number) =>
     currency: "BRL",
   });
 
-const formatarStatus = (status: string) => status.replace(/_/g, " ");
-
 const getIniciais = (nome: string) => {
   const partes = nome.trim().split(/\s+/);
   return partes.length > 1
@@ -37,6 +36,8 @@ export default function CardObra({ id, nome, status, valor, imagem, responsavelN
   const admin = isAdmin;
   const podeEditarObra = admin && can("EDITAR_OBRA");
   const podeVisualizarAlocacoes = can("VISUALIZAR_ALOCACOES");
+  const podeAlocar = can("CRIAR_ALOCACAO");
+  const rotuloEquipe = podeAlocar ? "Alocar funcionário" : "Ver equipe da obra";
 
   return (
     <div className={styles.card}>
@@ -51,7 +52,7 @@ export default function CardObra({ id, nome, status, valor, imagem, responsavelN
 
         {/* TOPO */}
         <div className={styles.topo}>
-          <span className={styles.status}>{formatarStatus(status)}</span>
+          <span className={styles.status}>{statusObraLabel(status)}</span>
 
           {podeEditarObra && (
             <button
@@ -67,11 +68,6 @@ export default function CardObra({ id, nome, status, valor, imagem, responsavelN
         {/* TITULO */}
         <h2 className={styles.titulo}>{nome}</h2>
 
-        <div className={styles.local}>
-          <MapPin size={14} />
-          {formatarStatus(status)}
-        </div>
-
         {/* RESPONSÁVEL */}
         <div className={styles.responsavelBloco}>
           <span className={styles.label}>FUNCIONÁRIO RESPONSÁVEL</span>
@@ -84,8 +80,8 @@ export default function CardObra({ id, nome, status, valor, imagem, responsavelN
             </div>
 
             {podeVisualizarAlocacoes && (
-              <button className={styles.botaoAdd} onClick={() => id && navigate(`/obras/${id}/alocacoes`)} aria-label="Alocar funcionário">
-                <Plus size={14} />
+              <button className={styles.botaoAdd} onClick={() => id && navigate(`/obras/${id}/alocacoes`)} aria-label={rotuloEquipe} title={rotuloEquipe}>
+                {podeAlocar ? <Plus size={14} /> : <Users size={14} />}
               </button>
             )}
           </div>

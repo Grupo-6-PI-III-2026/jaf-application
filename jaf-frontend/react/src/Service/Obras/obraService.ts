@@ -39,7 +39,7 @@ export interface ObraResumo {
   status: string;
   dtInicio: string;
   dtTerminoPrevisto: string;
-  responsavel?: { id: number; nome: string } | null;
+  responsavel?: { id: number; nome: string; cargo?: string | null } | null;
   // Só vem para ADMIN; ausente significa que o total não está disponível.
   totalGasto?: number | null;
   fotoUrl?: string | null;

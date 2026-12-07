@@ -207,6 +207,27 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(validationError, HttpStatus.BAD_REQUEST);
     }
 
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    public ResponseEntity<ErrorResponse> handleUnknownRoute(Exception ex, WebRequest request) {
+        return handleNotFound(new NotFoundException("Recurso não encontrado."), request);
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMethodNotSupported(Exception ex, WebRequest request) {
+        return erroDoCliente(HttpStatus.METHOD_NOT_ALLOWED, "Método não permitido para este recurso.", request);
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMediaTypeNotSupported(Exception ex, WebRequest request) {
+        return erroDoCliente(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Formato de conteúdo não suportado.", request);
+    }
+
+    private ResponseEntity<ErrorResponse> erroDoCliente(HttpStatus status, String mensagem, WebRequest request) {
+        logger.warn("{} - Path: {}", mensagem, request.getDescription(false));
+        return new ResponseEntity<>(new ErrorResponse(LocalDateTime.now(), status.value(), status.getReasonPhrase(),
+                mensagem, request.getDescription(false).replace("uri=", "")), status);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleGlobalException(Exception ex, WebRequest request) {
         logger.error("Unexpected error: {} - Path: {}", ex.getMessage(), request.getDescription(false), ex);

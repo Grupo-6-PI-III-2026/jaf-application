@@ -50,6 +50,17 @@ beforeEach(() => {
 });
 
 describe("alocações da obra", () => {
+  it("alocação encerrada sai da equipe ativa e a pessoa pode ser alocada de novo", async () => {
+    vi.mocked(alocacaoService.listarPorObra).mockResolvedValue([{ ...alocacao, dtFim: "2026-02-01" }]);
+    vi.mocked(funcionarioService.listarAlocaveis).mockResolvedValue([{ id: 3, nome: "Pessoa alocada", cargo: "ENGENHEIRO" }]);
+    abrir();
+
+    expect(await screen.findByText("Nenhum funcionário alocado nesta obra.")).toBeInTheDocument();
+    expect(screen.getByText(/alocações encerradas não listadas: 1/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Alocar colaborador" }));
+    expect(screen.getByRole("option", { name: "Pessoa alocada - Engenheiro" })).toBeInTheDocument();
+  });
+
   it("admin pode remover uma alocação mesmo sem permissões duplicadas na sessão local", async () => {
     abrir();
     const remover = await screen.findByRole("button", { name: "Remover alocação de Pessoa alocada" });

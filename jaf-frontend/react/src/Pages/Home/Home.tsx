@@ -13,6 +13,8 @@ import { obraService, type ObraResumo } from "../../Service/Obras/obraService";
 import { toast } from "sonner";
 import { logger } from "../../Utils/logger";
 import { useAuthz } from "../../Hooks/useAuthz";
+import { cargoLabel } from "../../Constants/cargos";
+import { statusObraLabel } from "../../Constants/statusObra";
 
 // Uma página basta para a Home; acima disso o aviso abaixo informa que a lista está parcial.
 const OBRAS_POR_PAGINA = 100;
@@ -136,7 +138,7 @@ export default function Home() {
               <label>Status da obra
                 <select value={status} onChange={(e) => setStatus(e.target.value)}>
                   <option value="">Todos os status</option>
-                  {statusDisponiveis.map((item) => <option key={item} value={item}>{item.toLocaleUpperCase("pt-BR")}</option>)}
+                  {statusDisponiveis.map((item) => <option key={item} value={item}>{statusObraLabel(item.toLocaleUpperCase("pt-BR").replace(/ /g, "_"))}</option>)}
                 </select>
               </label>
               {(busca || status) && <button type="button" onClick={() => { setBusca(""); setStatus(""); }}>Limpar filtros</button>}
@@ -159,6 +161,7 @@ export default function Home() {
                       valor={obra.totalGasto ?? null}
                       imagem={obra.fotoUrl}
                       responsavelNome={responsavel?.nome}
+                      responsavelCargo={responsavel?.cargo ? cargoLabel(responsavel.cargo) : undefined}
                     />
                   );
                 })

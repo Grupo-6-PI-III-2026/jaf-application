@@ -69,14 +69,6 @@
   overflow-wrap: anywhere;
 }
 
-.local {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: #adb5bd;
-}
-
 /* RESPONSÁVEL */
 .responsavelBloco {
   margin-top: 4px;

@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -54,17 +55,22 @@ public class ObraResumoService {
                 arquivos.gerarUrl(obra.getFotoChave())));
     }
 
-    // Prefere o gestor da obra; sem gestor, a alocação mais antiga.
+    // Entre as alocações em vigor hoje, prefere o gestor da obra; sem gestor, a mais antiga.
     private Map<Long, ObraResumoDto.Responsavel> responsaveis(List<Long> obraIds) {
         Map<Long, AlocacaoObra> escolhida = new HashMap<>();
+        LocalDate hoje = LocalDate.now();
         for (AlocacaoObra alocacao : alocacaoObraRepository.findComFuncionarioByObraIds(obraIds)) {
+            if ((alocacao.getDtInicio() != null && alocacao.getDtInicio().isAfter(hoje))
+                    || (alocacao.getDtFim() != null && alocacao.getDtFim().isBefore(hoje))) {
+                continue;
+            }
             AlocacaoObra atual = escolhida.get(alocacao.getObra().getId());
             if (atual == null || (atual.getCargo() != FuncaoObra.GESTOR_OBRA && alocacao.getCargo() == FuncaoObra.GESTOR_OBRA)) {
                 escolhida.put(alocacao.getObra().getId(), alocacao);
             }
         }
         return escolhida.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
-                e -> new ObraResumoDto.Responsavel(e.getValue().getFuncionario().getId(), e.getValue().getFuncionario().getNome())));
+                e -> new ObraResumoDto.Responsavel(e.getValue().getFuncionario().getId(), e.getValue().getFuncionario().getNome(), e.getValue().getCargo())));
     }
 
     @Transactional(readOnly = true)

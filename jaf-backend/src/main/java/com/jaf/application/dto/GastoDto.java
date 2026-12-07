@@ -18,7 +18,7 @@ public class GastoDto {
     @Size(max = 255)
     private String metodoPagamento;
 
-    @Size(max = 255)
+    @Pattern(regexp = "ETAPA [12]", message = "A etapa deve ser ETAPA 1 ou ETAPA 2")
     private String etapa;
 
     @NotNull(message = "O valor do gasto é obrigatório")

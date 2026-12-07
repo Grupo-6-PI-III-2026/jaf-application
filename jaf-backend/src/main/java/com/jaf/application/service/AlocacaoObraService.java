@@ -19,6 +19,9 @@ import java.util.List;
 @Service
 @Transactional
 public class AlocacaoObraService {
+    private static final LocalDate DATA_MINIMA = LocalDate.of(1, 1, 1);
+    private static final LocalDate DATA_MAXIMA = LocalDate.of(9999, 12, 31);
+
     private final AlocacaoObraRepository alocacaoObraRepository;
     private final FuncionarioRepository funcionarioRepository;
     private final ObraRepository obraRepository;
@@ -46,8 +49,10 @@ public class AlocacaoObraService {
                 .orElseThrow(() -> new NotFoundException("Obra nao encontrada."));
 
         LocalDate inicio = dto.getDtInicio() == null ? LocalDate.now() : dto.getDtInicio();
+        // Sem data final, a consulta recebe um limite máximo: o PostgreSQL não tipa um parâmetro testado com "is null".
+        LocalDate fim = dto.getDtFim() == null ? DATA_MAXIMA : dto.getDtFim();
         if (alocacaoObraRepository.existsSobreposta(dto.getFuncionarioId(), dto.getObraId(),
-                inicio, dto.getDtFim(), null)) {
+                inicio, fim, null)) {
             throw new Conflict("Funcionario ja esta alocado nesta obra.");
         }
 
@@ -95,8 +100,15 @@ public class AlocacaoObraService {
                 || !existente.getObra().getId().equals(dto.getObraId())) {
             throw new Conflict("Funcionario e obra não podem ser alterados em uma alocação.");
         }
+        LocalDate inicio = dto.getDtInicio() == null ? existente.getDtInicio() : dto.getDtInicio();
+        validarVigencia(inicio, dto.getDtFim());
+        if (alocacaoObraRepository.existsSobreposta(dto.getFuncionarioId(), dto.getObraId(),
+                inicio == null ? DATA_MINIMA : inicio,
+                dto.getDtFim() == null ? DATA_MAXIMA : dto.getDtFim(), id)) {
+            throw new Conflict("O período informado se sobrepõe a outra alocação deste funcionário na obra.");
+        }
         existente.setCargo(dto.getCargoNaObra());
-        existente.setDtInicio(dto.getDtInicio() == null ? existente.getDtInicio() : dto.getDtInicio());
+        existente.setDtInicio(inicio);
         existente.setDtFim(dto.getDtFim());
         return alocacaoObraRepository.save(existente);
     }
@@ -106,6 +118,9 @@ public class AlocacaoObraService {
         LocalDate hoje = LocalDate.now();
         if (existente.getDtFim() != null && existente.getDtFim().isBefore(hoje)) {
             return existente;
+        }
+        if (existente.getDtInicio() != null && existente.getDtInicio().isAfter(hoje)) {
+            throw new Conflict("Esta alocação ainda não começou. Remova a alocação em vez de encerrá-la.");
         }
         existente.setDtFim(hoje);
         return alocacaoObraRepository.save(existente);

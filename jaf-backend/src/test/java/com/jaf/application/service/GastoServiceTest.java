@@ -48,7 +48,7 @@ class GastoServiceTest {
     @Test void naoPermiteReduzirValorAbaixoDoPago() {
         comPagamento(); dto.setValor(new BigDecimal("39.99"));
         assertThrows(Conflict.class, () -> service.atualizar(3L, dto));
-        verify(gastoRepository, never()).save(any());
+        verify(gastoRepository, never()).saveAndFlush(any());
     }
     @Test void naoPermiteMudarDonoMetodoOuObraComHistorico() {
         comPagamento(); dto.setFuncionarioId(9L);
@@ -62,8 +62,7 @@ class GastoServiceTest {
         comPagamento(); dto.setDescricao("Nota corrigida"); dto.setValor(new BigDecimal("120.00"));
         when(funcionarioRepository.findById(2L)).thenReturn(Optional.of(gasto.getFuncionario()));
         when(obraRepository.findById(1L)).thenReturn(Optional.of(gasto.getObra()));
-        when(alocacaoObraRepository.existsAtiva(eq(2L), eq(1L), any(LocalDate.class))).thenReturn(true);
-        when(gastoRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(gastoRepository.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
         assertEquals("Nota corrigida", service.atualizar(3L, dto).getDescricao());
         verify(pagamentos, never()).deleteAll();
         assertFalse(gasto.getReembolsoConcluido());
@@ -78,7 +77,7 @@ class GastoServiceTest {
         assertThrows(Conflict.class, () -> service.atualizar(3L, dto));
 
         assertEquals(dataOriginal, gasto.getDtGasto());
-        verify(gastoRepository, never()).save(any());
+        verify(gastoRepository, never()).saveAndFlush(any());
     }
 
     @ParameterizedTest
@@ -89,12 +88,37 @@ class GastoServiceTest {
         when(pagamentos.existsByGastoIdAndDataPagamentoBefore(3L, dto.getDtGasto())).thenReturn(false);
         when(funcionarioRepository.findById(2L)).thenReturn(Optional.of(gasto.getFuncionario()));
         when(obraRepository.findById(1L)).thenReturn(Optional.of(gasto.getObra()));
-        when(alocacaoObraRepository.existsAtiva(eq(2L), eq(1L), any(LocalDate.class))).thenReturn(true);
-        when(gastoRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(gastoRepository.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
 
         assertEquals(dto.getDtGasto(), service.atualizar(3L, dto).getDtGasto());
         verify(pagamentos).existsByGastoIdAndDataPagamentoBefore(3L, dto.getDtGasto());
         verify(pagamentos, never()).deleteAll();
+    }
+
+    @Test void editaGastoDeQuemSaiuDaEquipeSemExigirAlocacao() {
+        when(gastoRepository.buscarParaAtualizar(3L)).thenReturn(Optional.of(gasto));
+        when(pagamentos.totalPago(3L)).thenReturn(BigDecimal.ZERO);
+        when(funcionarioRepository.findById(2L)).thenReturn(Optional.of(gasto.getFuncionario()));
+        when(obraRepository.findById(1L)).thenReturn(Optional.of(gasto.getObra()));
+        when(gastoRepository.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
+        dto.setDescricao("Descrição corrigida");
+
+        assertEquals("Descrição corrigida", service.atualizar(3L, dto).getDescricao());
+
+        verify(alocacaoObraRepository, never()).existsAtiva(anyLong(), anyLong(), any(LocalDate.class));
+    }
+
+    @Test void naoPassaGastoParaQuemNaoEstaAlocado() {
+        var outra = new Funcionario(); outra.setId(9L);
+        when(gastoRepository.buscarParaAtualizar(3L)).thenReturn(Optional.of(gasto));
+        when(pagamentos.totalPago(3L)).thenReturn(BigDecimal.ZERO);
+        when(funcionarioRepository.findById(9L)).thenReturn(Optional.of(outra));
+        when(obraRepository.findById(1L)).thenReturn(Optional.of(gasto.getObra()));
+        dto.setFuncionarioId(9L);
+
+        assertThrows(Forbidden.class, () -> service.atualizar(3L, dto));
+
+        verify(gastoRepository, never()).saveAndFlush(any());
     }
 
     @Test void naoDeletaGastoComPagamentos() {
@@ -141,7 +165,7 @@ class GastoServiceTest {
         when(gastoRepository.buscarParaAtualizar(3L)).thenReturn(Optional.of(gasto));
         gasto.setVersao(1L); dto.setVersao(0L);
         assertThrows(StaleVersion.class, () -> service.atualizar(3L, dto));
-        verify(gastoRepository, never()).save(any());
+        verify(gastoRepository, never()).saveAndFlush(any());
     }
     @Test void paginacaoInvalidaRetornaErroDeCliente() {
         assertThrows(BadRequest.class, () -> service.listarPaginadoFiltrado(null, null, null, null, null, -1, 20, "id", "asc"));

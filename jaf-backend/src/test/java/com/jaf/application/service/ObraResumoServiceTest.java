@@ -83,6 +83,21 @@ class ObraResumoServiceTest {
         verify(gastos, times(1)).totaisPorObra(anyCollection());
     }
 
+    @Test void responsavelIgnoraAlocacaoEncerradaETrazAFuncao() {
+        var a = obra(1);
+        paginaDeObras(a);
+        var encerrada = alocacao(a, pessoa(8, "Saiu"), FuncaoObra.GESTOR_OBRA);
+        encerrada.setDtFim(LocalDate.now().minusDays(1));
+        when(alocacoes.findComFuncionarioByObraIds(anyCollection())).thenReturn(List.of(
+                encerrada, alocacao(a, pessoa(7, "Eng"), FuncaoObra.ENGENHEIRO)));
+
+        var responsavel = service.resumo("x@x", 0, 50, "titulo", "asc", null, false, true)
+                .getContent().get(0).responsavel();
+
+        assertEquals("Eng", responsavel.nome());
+        assertEquals(FuncaoObra.ENGENHEIRO, responsavel.cargo());
+    }
+
     @Test void naoAdminNaoRecebeNemCalculaTotal() {
         paginaDeObras(obra(1));
         when(alocacoes.findComFuncionarioByObraIds(anyCollection())).thenReturn(List.of());

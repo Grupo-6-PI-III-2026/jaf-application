@@ -403,6 +403,10 @@
   color: var(--cor-texto);
 }
 
+.metricaAtrasada {
+  color: #c92a2a;
+}
+
 .metricaSubtitulo {
   display: flex;
   align-items: center;
@@ -871,6 +875,28 @@
   color: var(--cor-texto);
   border-bottom: 1px solid var(--cor-borda);
   vertical-align: middle;
+}
+
+/* Notebooks (ex.: 1366px): menos espaçamento para as dez colunas caberem sem cortar as ações. */
+@media (max-width: 1600px) {
+  .tabela th,
+  .tabela td {
+    padding: 10px 6px;
+    font-size: 12px;
+  }
+
+  .tabela th {
+    font-size: 10px;
+    letter-spacing: 0.02em;
+  }
+
+  .tabela .celulaValor {
+    font-size: 12px;
+  }
+
+  .tabela .avatarPequeno {
+    display: none;
+  }
 }
 
 .tabela tbody tr:last-child td {

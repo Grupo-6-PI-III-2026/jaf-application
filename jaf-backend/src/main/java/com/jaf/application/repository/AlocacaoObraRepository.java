@@ -20,12 +20,21 @@ public interface AlocacaoObraRepository extends JpaRepository<AlocacaoObra, Long
     boolean existsAtiva(@Param("funcionarioId") Long funcionarioId,
                         @Param("obraId") Long obraId,
                         @Param("data") LocalDate data);
+    /** Obras em que a alocação vale na data: a mesma regra de {@link #existsAtiva}, usada nas listagens. */
+    @Query("""
+            select distinct a.obra.id from AlocacaoObra a
+            where a.funcionario.id = :funcionarioId
+              and (a.dtInicio is null or a.dtInicio <= :data)
+              and (a.dtFim is null or a.dtFim >= :data)
+            """)
+    java.util.Set<Long> findObraIdsAtivas(@Param("funcionarioId") Long funcionarioId,
+                                          @Param("data") LocalDate data);
     @Query("""
             select count(a) > 0 from AlocacaoObra a
             where a.funcionario.id = :funcionarioId and a.obra.id = :obraId
               and a.id <> coalesce(:id, -1)
               and (a.dtFim is null or a.dtFim >= :inicio)
-              and (:fim is null or a.dtInicio is null or a.dtInicio <= :fim)
+              and (a.dtInicio is null or a.dtInicio <= :fim)
             """)
     boolean existsSobreposta(@Param("funcionarioId") Long funcionarioId,
                              @Param("obraId") Long obraId,

@@ -209,7 +209,7 @@ export default function NovoFuncionario() {
                 </span>
               ) : (
                 <span className={styles.dica}>
-                  Mínimo de 8 caracteres, incluindo letras e números.
+                  Mínimo de 8 caracteres, com maiúscula, minúscula, número e um destes: @$!%*?&
                 </span>
               )}
             </div>
@@ -255,8 +255,8 @@ export default function NovoFuncionario() {
                 <span>Acesso ao Sistema</span>
               </div>
               <p className={styles.cardInfoTexto}>
-                O funcionário receberá um convite por e-mail para validar seu
-                acesso e definir suas preferências de segurança após o cadastro.
+                O sistema não envia e-mail automático. Repasse o e-mail e a senha
+                cadastrados ao funcionário; a senha pode ser trocada no perfil.
               </p>
             </div>
             <button

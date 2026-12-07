@@ -58,7 +58,7 @@ describe("Home", () => {
     render(<MemoryRouter><Home /></MemoryRouter>);
     const lista = await screen.findByRole("region", { name: "Todas as obras" });
     const select = screen.getByLabelText("Status da obra");
-    ["PLANEJADA", "EM ANDAMENTO", "CONCLUIDA", "CANCELADA"].forEach((rotulo) =>
+    ["PLANEJADA", "EM ANDAMENTO", "CONCLUÍDA", "CANCELADA"].forEach((rotulo) =>
       expect(within(select).getByRole("option", { name: rotulo })).toBeInTheDocument());
     fireEvent.change(select, { target: { value: "cancelada" } });
     expect(within(lista).getByText("Nenhuma obra encontrada com esse status.")).toBeInTheDocument();

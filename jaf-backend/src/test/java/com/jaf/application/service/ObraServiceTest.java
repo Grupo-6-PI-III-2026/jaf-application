@@ -152,7 +152,7 @@ class ObraServiceTest {
         alocacao.setFuncionario(funcionarioEngenheiro);
 
         when(funcionarioRepository.findByEmailIgnoreCase(anyString())).thenReturn(Optional.of(funcionarioEngenheiro));
-        when(alocacaoObraRepository.findByFuncionarioId(anyLong())).thenReturn(Collections.emptyList());
+        when(alocacaoObraRepository.findObraIdsAtivas(anyLong(), any(LocalDate.class))).thenReturn(Collections.emptySet());
 
         var resultado = obraService.listarPorUsuario("engenheiro@teste.com");
 
@@ -213,12 +213,12 @@ class ObraServiceTest {
     @Test
     void atualizarObra_Sucesso() {
         when(obraRepository.findById(1L)).thenReturn(Optional.of(obra));
-        when(obraRepository.save(any(Obra.class))).thenReturn(obra);
+        when(obraRepository.saveAndFlush(any(Obra.class))).thenReturn(obra);
 
         var resultado = obraService.atualizar(1L, obraDto, true);
 
         assertNotNull(resultado);
-        verify(obraRepository, times(1)).save(any(Obra.class));
+        verify(obraRepository, times(1)).saveAndFlush(any(Obra.class));
     }
 
     @Test
@@ -227,7 +227,7 @@ class ObraServiceTest {
         when(obraRepository.findById(1L)).thenReturn(Optional.of(obra));
 
         assertThrows(Forbidden.class, () -> obraService.atualizar(1L, obraDto, false));
-        verify(obraRepository, never()).save(any(Obra.class));
+        verify(obraRepository, never()).saveAndFlush(any(Obra.class));
     }
 
     @Test
@@ -237,7 +237,7 @@ class ObraServiceTest {
         when(obraRepository.findById(1L)).thenReturn(Optional.of(obra));
 
         assertThrows(StaleVersion.class, () -> obraService.atualizar(1L, obraDto, true));
-        verify(obraRepository, never()).save(any(Obra.class));
+        verify(obraRepository, never()).saveAndFlush(any(Obra.class));
     }
 
     @Test
@@ -245,7 +245,7 @@ class ObraServiceTest {
         when(obraRepository.findById(999L)).thenReturn(Optional.empty());
 
         assertThrows(NotFoundException.class, () -> obraService.atualizar(999L, obraDto, true));
-        verify(obraRepository, never()).save(any(Obra.class));
+        verify(obraRepository, never()).saveAndFlush(any(Obra.class));
     }
 
     @Test
@@ -276,6 +276,17 @@ class ObraServiceTest {
     }
 
     @Test
+    void deletarObra_ComRegistrosVinculados_ExplicaOMotivo() {
+        when(obraRepository.existsById(1L)).thenReturn(true);
+        when(alocacaoObraRepository.existsByObraId(1L)).thenReturn(false);
+        doThrow(new org.springframework.dao.DataIntegrityViolationException("fk")).when(obraRepository).flush();
+
+        var ex = assertThrows(com.jaf.application.exceptions.Conflict.class, () -> obraService.deletar(1L));
+
+        assertTrue(ex.getMessage().contains("recebimentos"));
+    }
+
+    @Test
     void deletarObra_RemoveFotoArmazenada() {
         obra.setFotoChave("obras/foto.jpg");
         when(obraRepository.existsById(1L)).thenReturn(true);
@@ -292,7 +303,7 @@ class ObraServiceTest {
         var arquivo = new org.springframework.mock.web.MockMultipartFile("arquivo", "obra.jpg", "image/jpeg", new byte[]{1});
         when(obraRepository.findById(1L)).thenReturn(Optional.of(obra));
         when(arquivos.armazenar(arquivo, "obras", TipoArquivo.IMAGENS, 5L * 1024L * 1024L)).thenReturn("obras/nova.jpg");
-        when(obraRepository.save(obra)).thenReturn(obra);
+        when(obraRepository.saveAndFlush(obra)).thenReturn(obra);
 
         assertEquals("obras/nova.jpg", obraService.atualizarFoto(1L, arquivo).getFotoChave());
         verify(arquivos).removerAposCommit("obras/antiga.jpg");

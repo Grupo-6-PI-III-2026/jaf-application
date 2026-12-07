@@ -7,7 +7,7 @@ import { useCurrencyMask } from "../../Hooks/useCurrencyMask";
 import styles from "./Financeiro.module.css";
 import { useAuthz } from "../../Hooks/useAuthz";
 
-export default function FinanceiroObra({ obraId, orcamento, revisao = 0 }: { obraId: number; orcamento?: string; revisao?: number }) {
+export default function FinanceiroObra({ obraId, orcamento, revisao = 0, onSalvo }: { obraId: number; orcamento?: string; revisao?: number; onSalvo?: () => void }) {
   const [dados, setDados] = useState<Financeiro | null>(null);
   const { value: recebido, getNumericValue: getRecebidoValue, setValue: setRecebido } = useCurrencyMask();
   const [erro, setErro] = useState("");
@@ -57,6 +57,7 @@ export default function FinanceiroObra({ obraId, orcamento, revisao = 0 }: { obr
       setRecebido(recebidoFormatado);
       setErro("");
       toast.success("Total recebido atualizado");
+      onSalvo?.();
     } catch (e) { if (geracaoEnvio === geracao.current) toast.error(erroApi(e, "Não foi possível atualizar o recebido")); }
     finally { if (geracaoEnvio === geracao.current) { envioEmCurso.current = false; setSalvando(false); } }
   }
@@ -74,7 +75,7 @@ export default function FinanceiroObra({ obraId, orcamento, revisao = 0 }: { obr
       </dl>
       <form className={styles.form} onSubmit={salvar}>
         <label>Total recebido acumulado<input inputMode="decimal" value={recebido} onChange={(e) => setRecebido(e.target.value)} required disabled={salvando} maxLength={20} /></label>
-        <p>Ao salvar, este valor troca o anterior. Não fica guardado um histórico de recebimentos.</p>
+        <p>Informe o total já recebido. A diferença para o valor atual fica registrada como ajuste no histórico de recebimentos.</p>
         <div><button className={styles.botaoPrimario} disabled={salvando}>{salvando ? "Salvando..." : "Salvar total recebido"}</button></div>
       </form>
     </>}

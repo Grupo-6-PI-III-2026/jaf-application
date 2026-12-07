@@ -13,11 +13,14 @@ import { dashboardService, type DashboardStats } from "../../Service/Dashboard/d
 import styles from "./Dashboard.module.css";
 import { useAuthz } from "../../Hooks/useAuthz";
 import { useDialogs } from "../../Components/Feedback/DialogContext";
+import { obraService } from "../../Service/Obras/obraService";
+import { categoriaLabel } from "../../Constants/categorias";
+import { formatarDataIso } from "../../Utils/data";
 
 const PIE_COLORS = ["#5A6B7B", "#F5C518"];
 
 const formatBRL = (v: number) =>
-  `R$${v.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`;
+  `${v < 0 ? "-" : ""}R$${Math.abs(v).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`;
 
 const etapas = ["TODAS", "ETAPA 1", "ETAPA 2"];
 
@@ -47,6 +50,18 @@ export default function Dashboard() {
   const { alert } = useDialogs();
   const podeCriarGasto = can("CRIAR_GASTO");
   const podeGerarRelatorio = can("GERAR_RELATORIO");
+  const [obraTitulo, setObraTitulo] = useState("");
+
+  // Só o relatório impresso usa o título; sem ele, cai no número da obra.
+  useEffect(() => {
+    let ativo = true;
+    if (Number.isFinite(obraId)) {
+      obraService.buscarPorId(obraId)
+        .then((obra) => { if (ativo) setObraTitulo(obra.titulo); })
+        .catch(() => { if (ativo) setObraTitulo(""); });
+    }
+    return () => { ativo = false; };
+  }, [obraId]);
 
   useEffect(() => {
     const carregarStats = async () => {
@@ -73,10 +88,10 @@ export default function Dashboard() {
   }, [obraId, etapa, periodo]);
 
   const categoriasExibidas = (stats?.gastosPorCategoria ?? [])
-    .filter((item) => item.categoria.toLowerCase().includes(busca.trim().toLowerCase()))
+    .filter((item) => categoriaLabel(item.categoria).toLowerCase().includes(busca.trim().toLowerCase()))
     .sort((a, b) => {
       if (ordenacao === "categoria") {
-        return a.categoria.localeCompare(b.categoria);
+        return categoriaLabel(a.categoria).localeCompare(categoriaLabel(b.categoria));
       }
       return b.valor - a.valor;
     });
@@ -100,6 +115,10 @@ export default function Dashboard() {
       minute: "2-digit",
     });
     const etapaLabel = etapa === "TODAS" ? "Todas as etapas" : etapa;
+    const { from, to } = resolverPeriodo(periodo);
+    const periodoLabel = from && to
+      ? `${formatarDataIso(from)} a ${formatarDataIso(to)}`
+      : from ? `A partir de ${formatarDataIso(from)}` : to ? `Até ${formatarDataIso(to)}` : "Todo o período";
     const categoriasRelatorio = [...stats.gastosPorCategoria].sort((a, b) => b.valor - a.valor);
     const maxCategoriaRelatorio = Math.max(...categoriasRelatorio.map((item) => item.valor), 1);
     const reembolsosHtml = stats.reembolsosPizza
@@ -130,7 +149,7 @@ export default function Dashboard() {
             const largura = Math.max(4, limitarPercentual((item.valor / maxCategoriaRelatorio) * 100));
             return `
               <div class="bar-row category-row">
-                <div class="bar-info"><span>${escaparHtml(item.categoria)}</span><strong>${formatBRL(item.valor)}</strong></div>
+                <div class="bar-info"><span>${escaparHtml(categoriaLabel(item.categoria))}</span><strong>${formatBRL(item.valor)}</strong></div>
                 <div class="bar-track"><div class="bar-fill" style="width:${largura}%"></div></div>
               </div>`;
           })
@@ -157,7 +176,7 @@ export default function Dashboard() {
             .brand { color: #F5C518; font-size: 12px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 8px; }
             h1 { margin: 0; font-size: 26px; line-height: 1.2; }
             .subtitle { margin: 8px 0 0; color: rgba(255,255,255,0.72); font-size: 13px; }
-            .meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 18px 0; }
+            .meta { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 18px 0; }
             .meta-card, .stat, .panel { border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; }
             .meta-card { padding: 12px; }
             .label { display: block; color: #6c757d; font-size: 10px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 5px; }
@@ -197,7 +216,8 @@ export default function Dashboard() {
             </section>
 
             <section class="meta">
-              <div class="meta-card"><span class="label">Obra</span><span class="value">#${obraId}</span></div>
+              <div class="meta-card"><span class="label">Obra</span><span class="value">${escaparHtml(obraTitulo || `#${obraId}`)}</span></div>
+              <div class="meta-card"><span class="label">Período</span><span class="value">${periodoLabel}</span></div>
               <div class="meta-card"><span class="label">Etapa</span><span class="value">${escaparHtml(etapaLabel)}</span></div>
               <div class="meta-card"><span class="label">Gerado em</span><span class="value">${dataGeracao}</span></div>
             </section>
@@ -205,7 +225,7 @@ export default function Dashboard() {
             <section class="stats">
               <div class="stat"><span class="label">Gastos da ${etapa === "TODAS" ? "obra" : etapa.toLowerCase()}</span><strong>${formatBRL(stats.gastosEtapa)}</strong></div>
               <div class="stat"><span class="label">Reembolsos pendentes</span><strong>${formatBRL(stats.reembolsosPendentes)}</strong></div>
-              <div class="stat"><span class="label">Saldo restante</span><strong>${formatBRL(stats.saldoRestante)}</strong></div>
+              <div class="stat"><span class="label">Saldo acumulado dos recebimentos</span><strong>${formatBRL(stats.saldoRestante)}</strong></div>
             </section>
 
             <section class="grid">
@@ -267,7 +287,7 @@ export default function Dashboard() {
             </button>
           )}
           {podeCriarGasto && (
-            <button className={styles.addBtn} onClick={() => navegar(`/obras/detalhamento/${obraId}`)}>
+            <button className={styles.addBtn} onClick={() => navegar(`/obras/detalhamento/${obraId}?novoGasto=1`)}>
               <Plus size={16} /> Adicionar gasto
             </button>
           )}
@@ -375,7 +395,7 @@ export default function Dashboard() {
               {categoriasExibidas.map((item) => (
                 <div key={item.categoria} className={styles.categoryItem}>
                   <div className={styles.categoryInfo}>
-                    <span>{item.categoria}</span>
+                    <span>{categoriaLabel(item.categoria)}</span>
                     <strong>{formatBRL(item.valor)}</strong>
                   </div>
                   <div className={styles.categoryBarWrap}>

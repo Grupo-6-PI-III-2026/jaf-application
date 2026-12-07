@@ -104,7 +104,7 @@ public class DashboardService {
                     String mes = e.getKey().getMonth()
                             .getDisplayName(TextStyle.FULL, new Locale("pt", "BR"));
                     String mesCapitalizado = Character.toUpperCase(mes.charAt(0)) + mes.substring(1);
-                    return new DashboardResponseDto.LineItemDto(mesCapitalizado, e.getValue().doubleValue());
+                    return new DashboardResponseDto.LineItemDto(mesCapitalizado + "/" + e.getKey().getYear(), e.getValue().doubleValue());
                 })
                 .toList();
     }

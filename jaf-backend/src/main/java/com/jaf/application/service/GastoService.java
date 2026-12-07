@@ -10,7 +10,6 @@ import com.jaf.application.exceptions.Conflict;
 import com.jaf.application.exceptions.Forbidden;
 import com.jaf.application.exceptions.NotFoundException;
 import com.jaf.application.exceptions.StaleVersion;
-import com.jaf.application.model.AlocacaoObra;
 import com.jaf.application.model.Funcionario;
 import com.jaf.application.model.Gasto;
 import com.jaf.application.model.NotaFiscal;
@@ -31,12 +30,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 @Service
 public class GastoService {
+    // Barra erros de digitação no ano (ex.: 1900 ou 0206) sem impedir lançamentos antigos legítimos.
+    private static final java.time.LocalDate DATA_MINIMA = java.time.LocalDate.of(2000, 1, 1);
+
     private final GastoRepository gastoRepository;
     private final FuncionarioRepository funcionarioRepository;
     private final ObraRepository obraRepository;
@@ -72,6 +73,7 @@ public class GastoService {
         acesso.exigirObra(dto.getObraId());
         validarAutoria(dto.getFuncionarioId(), null);
         validarFlag(dto, BigDecimal.ZERO);
+        validarData(dto);
         Funcionario funcionario = funcionarioRepository.findById(dto.getFuncionarioId())
                 .orElseThrow(() -> new NotFoundException("Usuario nao encontrado."));
         Obra obra = obraRepository.findById(dto.getObraId())
@@ -110,13 +112,11 @@ public class GastoService {
             return gastoRepository.findAll();
         }
 
-        List<AlocacaoObra> alocacoes = alocacaoObraRepository.findByFuncionarioId(funcionario.getId());
-        if (alocacoes.isEmpty()) {
+        Set<Long> obraIds = alocacaoObraRepository.findObraIdsAtivas(funcionario.getId(), java.time.LocalDate.now());
+        if (obraIds.isEmpty()) {
             return Collections.emptyList();
         }
 
-        Set<Long> obraIds = new HashSet<>();
-        alocacoes.forEach(alocacao -> obraIds.add(alocacao.getObra().getId()));
         if (obraId != null) {
             if (!obraIds.contains(obraId)) {
                 return Collections.emptyList();
@@ -201,13 +201,19 @@ public class GastoService {
             }
         }
         validarFlag(dto, pago);
+        validarData(dto);
         Funcionario funcionario = funcionarioRepository.findById(dto.getFuncionarioId())
                 .orElseThrow(() -> new NotFoundException("Usuario nao encontrado."));
         Obra obra = obraRepository.findById(dto.getObraId())
                 .orElseThrow(() -> new NotFoundException("Obra nao encontrada."));
         validarStatusObra(obra);
 
-        if (!alocacaoObraRepository.existsAtiva(funcionario.getId(), obra.getId(), java.time.LocalDate.now())) {
+        // A alocação só é exigida ao trocar o dono ou a obra: o gasto de quem já saiu da equipe continua editável.
+        boolean mudouVinculo = existente.getFuncionario() == null
+                || !existente.getFuncionario().getId().equals(funcionario.getId())
+                || !existente.getObra().getId().equals(obra.getId());
+        if (mudouVinculo
+                && !alocacaoObraRepository.existsAtiva(funcionario.getId(), obra.getId(), java.time.LocalDate.now())) {
             throw new Forbidden("Funcionario nao esta alocado nesta obra.");
         }
 
@@ -223,7 +229,8 @@ public class GastoService {
         existente.setReembolsoConcluido(reembolsavel ? pago.compareTo(dto.getValor()) == 0 : null);
         existente.setFuncionario(funcionario);
         existente.setObra(obra);
-        Gasto salvo = gastoRepository.save(existente);
+        // Grava já: a resposta é montada antes do commit e precisa levar a nova versão do gasto.
+        Gasto salvo = gastoRepository.saveAndFlush(existente);
         AuditLog.registrar("GASTO_ATUALIZADO", "Gasto", salvo.getId(), antes, resumo(salvo));
         return salvo;
     }
@@ -257,6 +264,12 @@ public class GastoService {
             throw new BadRequest("Registre a quitação pelo endpoint de reembolsos, não pela flag legada.");
     }
 
+    private void validarData(GastoDto dto) {
+        if (dto.getDtGasto() != null && dto.getDtGasto().isBefore(DATA_MINIMA)) {
+            throw new BadRequest("A data do gasto não pode ser anterior a 01/01/2000.");
+        }
+    }
+
     private boolean ehReembolso(String metodo) {
         return metodo != null && "REEMBOLSO".equalsIgnoreCase(metodo.trim());
     }
@@ -274,8 +287,7 @@ public class GastoService {
             java.time.LocalDate from, java.time.LocalDate to) {
         Funcionario usuario = acesso.atual();
         Set<Long> permitidas = usuario.getCargoGlobal() == Cargo.ADMIN ? null :
-                alocacaoObraRepository.findByFuncionarioId(usuario.getId()).stream()
-                        .map(a -> a.getObra().getId()).collect(java.util.stream.Collectors.toSet());
+                alocacaoObraRepository.findObraIdsAtivas(usuario.getId(), java.time.LocalDate.now());
         return GastoFiltro.criar(permitidas, obraId, funcionarioId, categoria, metodo, status, from, to);
     }
 

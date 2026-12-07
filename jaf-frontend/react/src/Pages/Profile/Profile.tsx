@@ -266,7 +266,7 @@ export default function Profile() {
     }
 
     if (novaSenha !== confirmacaoSenha) {
-      setSenhaError("Nova senha e confirmacao nao conferem.");
+      setSenhaError("Nova senha e confirmação não conferem.");
       return;
     }
     const erroSenha = validarSenha(novaSenha);
@@ -325,7 +325,7 @@ export default function Profile() {
     return (
       <div className={styles.loadingWrapper}>
         <div className={styles.alertError}>
-          {error ?? "Nao foi possivel carregar o perfil."}
+          {error ?? "Não foi possível carregar o perfil."}
         </div>
         <button className={styles.saveBtn} onClick={refreshUser}>
           Tentar novamente
@@ -337,9 +337,9 @@ export default function Profile() {
   return (
     <div className={styles.pageWrapper}>
     
-      <h1 className={styles.pageTitle}>Configuracoes da Conta</h1>
+      <h1 className={styles.pageTitle}>Configurações da Conta</h1>
       <p className={styles.pageSubtitle}>
-        Gerencie suas informacoes pessoais e seguranca da conta.
+        Gerencie suas informações pessoais e a segurança da conta.
       </p>
 
       <div className={styles.layout}>
@@ -378,7 +378,7 @@ export default function Profile() {
               }}
             >
               <IconUser />
-              Informacoes pessoais
+              Informações pessoais
             </button>
             <button
               className={`${styles.tabBtn} ${
@@ -390,7 +390,7 @@ export default function Profile() {
               }}
             >
               <IconLock />
-              Seguranca
+              Segurança
             </button>
           </nav>
 
@@ -662,7 +662,7 @@ export default function Profile() {
 
               <div className={styles.dangerBox}>
                 <p className={styles.dangerText}>
-                  Esta acao e <strong>irreversivel</strong>.                   A conta sera desativada e as sessoes serao encerradas. Para confirmar, informe sua senha e digite
+                  Esta ação é <strong>irreversível</strong>. A conta será desativada e as sessões serão encerradas. Para confirmar, informe sua senha e digite
                   <strong> EXCLUIR</strong> no campo abaixo.
                 </p>
               </div>
@@ -683,7 +683,7 @@ export default function Profile() {
               </div>
 
               <div className={styles.formGroup}>
-                <label className={styles.fieldLabel}>CONFIRMACAO</label>
+                <label className={styles.fieldLabel}>CONFIRMAÇÃO</label>
                 <input
                   type="text"
                   className={`${styles.fieldInput} ${styles.dangerInput}`}
@@ -698,7 +698,7 @@ export default function Profile() {
                 onClick={handleExcluirConta}
                 disabled={isDeleting || !senhaAtual || confirmacaoExclusao !== "EXCLUIR"}
               >
-                {isDeleting ? "Excluindo..." : "Confirmar exclusao"}
+                {isDeleting ? "Excluindo..." : "Confirmar exclusão"}
               </button>
             </>
           )}
@@ -711,11 +711,11 @@ export default function Profile() {
         </span>
         <div>
           <p className={styles.privacyTitle}>
-            Sua privacidade e nossa prioridade
+            Sua privacidade é nossa prioridade
           </p>
           <p className={styles.privacyText}>
-            Os dados acima sao utilizados exclusivamente para gestao interna e
-            conformidade com as politicas de seguranca da JAF Construtora.
+            Os dados acima são utilizados exclusivamente para gestão interna e
+            conformidade com as políticas de segurança da JAF Construtora.
           </p>
         </div>
       </div>
