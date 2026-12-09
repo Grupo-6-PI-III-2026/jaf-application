@@ -35,6 +35,7 @@ class FinanceiroApiTest {
     @Autowired ObraRepository obras;
     @Autowired GastoRepository gastos;
     @Autowired AlocacaoObraRepository alocacoes;
+    @Autowired GastoHistoricoRepository historicos;
     Obra obra;
     Gasto gasto;
     Funcionario engenheiro, responsavel, admin;
@@ -97,6 +98,80 @@ class FinanceiroApiTest {
                 .andExpect(jsonPath("$.saldoPendente").value(70)).andExpect(jsonPath("$.pagamentos.length()").value(1));
         mvc.perform(get("/gastos/{id}/reembolsos", gasto.getId()).with(usuario(engenheiro)))
                 .andExpect(status().isForbidden());
+    }
+    @Test void edicaoDeGastoGravaHistoricoComQuemQuandoEOQueMudou() throws Exception {
+        String corpo = "{\"descricao\":\"%s\",\"categoria\":\"Teste\",\"metodoPagamento\":\"REEMBOLSO\",\"etapa\":\"ETAPA 1\",\"valor\":%s,"
+                + "\"dtGasto\":\"" + LocalDate.now() + "\",\"funcionarioId\":" + engenheiro.getId() + ",\"obraId\":" + obra.getId() + "}";
+        mvc.perform(put("/gastos/{id}", gasto.getId()).with(usuario(admin, "EDITAR_GASTO")).with(csrf()).contentType("application/json")
+                .content(corpo.formatted("Cimento", "150"))).andExpect(status().isOk());
+        // Salvar sem mudar nada não cria entrada.
+        mvc.perform(put("/gastos/{id}", gasto.getId()).with(usuario(admin, "EDITAR_GASTO")).with(csrf()).contentType("application/json")
+                .content(corpo.formatted("Cimento", "150"))).andExpect(status().isOk());
+        mvc.perform(put("/gastos/{id}", gasto.getId()).with(usuario(engenheiro, "EDITAR_GASTO")).with(csrf()).contentType("application/json")
+                .content(corpo.formatted("Cimento CP-II", "150"))).andExpect(status().isOk());
+
+        var consulta = usuario(admin, "VISUALIZAR_GASTOS");
+        mvc.perform(get("/gastos/historico").param("obraId", obra.getId().toString()).with(consulta))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.itens.length()").value(2))
+                .andExpect(jsonPath("$.truncado").value(false))
+                .andExpect(jsonPath("$.itens[0].usuarioNome").value("ENGENHEIRO"))
+                .andExpect(jsonPath("$.itens[0].alteracoes[0].campo").value("descricao"))
+                .andExpect(jsonPath("$.itens[0].alteracoes[0].antes").value("Cimento"))
+                .andExpect(jsonPath("$.itens[0].alteracoes[0].depois").value("Cimento CP-II"))
+                .andExpect(jsonPath("$.itens[1].usuarioNome").value("ADMIN"))
+                .andExpect(jsonPath("$.itens[1].alteracoes.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(2)))
+                .andExpect(jsonPath("$.itens[1].alteracoes[?(@.campo == 'valor')].antes").value("100.00"))
+                .andExpect(jsonPath("$.itens[1].alteracoes[?(@.campo == 'valor')].depois").value("150.00"));
+        mvc.perform(get("/gastos/historico").param("obraId", obra.getId().toString()).param("usuarioId", admin.getId().toString()).with(consulta))
+                .andExpect(jsonPath("$.itens.length()").value(1));
+        mvc.perform(get("/gastos/historico").param("obraId", obra.getId().toString()).param("gastoId", gasto.getId().toString())
+                        .param("to", LocalDate.now().minusDays(1).toString()).with(consulta))
+                .andExpect(jsonPath("$.itens.length()").value(0));
+        mvc.perform(get("/gastos/historico").param("obraId", obra.getId().toString()).param("from", LocalDate.now().toString()).with(consulta))
+                .andExpect(jsonPath("$.itens.length()").value(2));
+        mvc.perform(get("/gastos/historico/usuarios").param("obraId", obra.getId().toString()).with(consulta))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        // Sem acesso à obra, não há histórico.
+        var outra = obras.saveAndFlush(new Obra());
+        mvc.perform(get("/gastos/historico").param("obraId", outra.getId().toString()).with(usuario(engenheiro, "VISUALIZAR_GASTOS")))
+                .andExpect(status().isForbidden());
+    }
+    @Test void restaurarVersaoAntigaVoltaOsCamposERegistraNovaEntrada() throws Exception {
+        var criacao = new GastoHistorico(); criacao.setGasto(gasto); criacao.setTipo(GastoHistorico.CRIACAO);
+        criacao.setUsuarioId(engenheiro.getId()); criacao.setUsuarioNome("ENGENHEIRO"); historicos.saveAndFlush(criacao);
+        String corpo = "{\"descricao\":\"%s\",\"categoria\":\"Teste\",\"metodoPagamento\":\"REEMBOLSO\",\"etapa\":\"ETAPA 1\",\"valor\":%s,"
+                + "\"dtGasto\":\"" + LocalDate.now() + "\",\"funcionarioId\":" + engenheiro.getId() + ",\"obraId\":" + obra.getId() + "}";
+        mvc.perform(put("/gastos/{id}", gasto.getId()).with(usuario(admin, "EDITAR_GASTO")).with(csrf()).contentType("application/json")
+                .content(corpo.formatted("Cimento", "150"))).andExpect(status().isOk());
+        mvc.perform(put("/gastos/{id}", gasto.getId()).with(usuario(engenheiro, "EDITAR_GASTO")).with(csrf()).contentType("application/json")
+                .content(corpo.formatted("Cimento CP-II", "180"))).andExpect(status().isOk());
+        var consulta = usuario(admin, "VISUALIZAR_GASTOS");
+        String lista = mvc.perform(get("/gastos/historico").param("obraId", obra.getId().toString()).with(consulta))
+                .andReturn().getResponse().getContentAsString();
+        Number editadoPorAdmin = com.jayway.jsonpath.JsonPath.read(lista, "$.itens[1].id");
+        Number idCriacao = com.jayway.jsonpath.JsonPath.read(lista, "$.itens[2].id");
+
+        // Sem EDITAR_GASTO não restaura.
+        mvc.perform(post("/gastos/{id}/restaurar/{e}", gasto.getId(), editadoPorAdmin.longValue()).with(usuario(admin, "VISUALIZAR_GASTOS")).with(csrf()))
+                .andExpect(status().isForbidden());
+        // Versão logo depois da edição do admin: Cimento / 150.
+        mvc.perform(post("/gastos/{id}/restaurar/{e}", gasto.getId(), editadoPorAdmin.longValue()).with(usuario(admin, "EDITAR_GASTO")).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.descricao").value("Cimento")).andExpect(jsonPath("$.valor").value(150.0));
+        mvc.perform(get("/gastos/historico").param("obraId", obra.getId().toString()).with(consulta))
+                .andExpect(jsonPath("$.itens.length()").value(4))
+                .andExpect(jsonPath("$.itens[0].tipo").value("RESTAURACAO"))
+                .andExpect(jsonPath("$.itens[0].restauradoDe.id").value(editadoPorAdmin.longValue()))
+                .andExpect(jsonPath("$.itens[0].restauradoDe.usuarioNome").value("ADMIN"))
+                .andExpect(jsonPath("$.itens[0].alteracoes[?(@.campo == 'valor')].depois").value("150.00"));
+        // Restaurar de novo a mesma versão: já está nela.
+        mvc.perform(post("/gastos/{id}/restaurar/{e}", gasto.getId(), editadoPorAdmin.longValue()).with(usuario(admin, "EDITAR_GASTO")).with(csrf()))
+                .andExpect(status().isConflict());
+        // Versão da criação: volta ao valor original (100) mesmo com várias edições depois.
+        mvc.perform(post("/gastos/{id}/restaurar/{e}", gasto.getId(), idCriacao.longValue()).with(usuario(admin, "EDITAR_GASTO")).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.valor").value(100.0));
+        // Entrada inexistente ou de outro gasto.
+        mvc.perform(post("/gastos/{id}/restaurar/{e}", gasto.getId(), 999999).with(usuario(admin, "EDITAR_GASTO")).with(csrf()))
+                .andExpect(status().isNotFound());
     }
     @Test void datasDecimaisEStatusInvalidosRetornam400() throws Exception {
         mvc.perform(get("/presencas/obra/{id}/data/2026-02-30", obra.getId()).with(usuario(admin, "VISUALIZAR_PRESENCAS")))

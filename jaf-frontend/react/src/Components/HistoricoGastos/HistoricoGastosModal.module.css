@@ -1,0 +1,344 @@
+.fundo {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.modal {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 720px);
+  /* Altura da janela menos o respiro do fundo: o corpo rola dentro do modal em vez de estourar a tela. */
+  max-height: min(calc(100vh - 40px), 760px);
+  max-height: min(calc(100dvh - 40px), 760px);
+  overflow: hidden;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.2);
+}
+
+.cabecalho,
+.filtros {
+  flex-shrink: 0;
+}
+
+.cabecalho {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px;
+  border-bottom: 1px solid #e9ecef;
+}
+
+.cabecalho h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.cabecalho p {
+  margin: 6px 0 0;
+  color: #6c757d;
+  font-size: 14px;
+}
+
+.fechar {
+  display: inline-flex;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 14px 24px;
+  border-bottom: 1px solid #e9ecef;
+  background: #f8f9fa;
+}
+
+.filtros label {
+  display: grid;
+  gap: 6px;
+  color: #495057;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.filtros input,
+.filtros select {
+  min-height: 36px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid #ced4da;
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  font-weight: 400;
+}
+
+.filtros input:focus-visible,
+.filtros select:focus-visible {
+  outline: 2px solid rgba(255, 193, 7, 0.6);
+  outline-offset: 1px;
+}
+
+.filtroUsuario {
+  flex: 1 1 280px;
+}
+
+.usuarioControles {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.busca {
+  position: relative;
+  display: block;
+}
+
+.busca svg {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  transform: translateY(-50%);
+  color: #6c757d;
+  pointer-events: none;
+}
+
+.busca input {
+  width: 100%;
+  padding-left: 32px;
+}
+
+.usuarioControles select {
+  min-width: 0;
+}
+
+.limpar {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid #ced4da;
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.corpo {
+  display: grid;
+  flex: 1 1 auto;
+  align-content: start;
+  /* Sem isso, os grupos (overflow: hidden) encolhem para caber na altura do corpo em vez de fazê-lo rolar. */
+  grid-auto-rows: max-content;
+  gap: 16px;
+  min-height: 0;
+  padding: 20px 24px 24px;
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+}
+
+.grupo {
+  border: 1px solid #e9ecef;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.grupoTitulo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 14px;
+  background: #f1f3f5;
+  font-size: 14px;
+}
+
+.grupoTitulo span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.grupoTitulo small {
+  color: #6c757d;
+  font-weight: 400;
+}
+
+.linhaTempo {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entrada {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-top: 1px solid #e9ecef;
+}
+
+.entrada:first-child {
+  border-top: 0;
+}
+
+.entradaTopo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.entradaTopo time {
+  margin-left: auto;
+  color: #6c757d;
+  font-size: 13px;
+}
+
+.etiquetaCriacao,
+.etiquetaEdicao,
+.etiquetaRestauracao {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.etiquetaCriacao {
+  background: #e7f5ec;
+  color: #1e7e46;
+}
+
+.etiquetaEdicao {
+  background: #fff3cd;
+  color: #7a5b00;
+}
+
+.etiquetaRestauracao {
+  background: #e7f0ff;
+  color: #1d4ed8;
+}
+
+.origem {
+  margin: 0;
+  color: #495057;
+  font-size: 13px;
+}
+
+.restaurar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid #ced4da;
+  border-radius: 6px;
+  background: #fff;
+  color: #2b2b2b;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.restaurar:hover:not(:disabled) {
+  border-color: #ffc107;
+  background: #fffbea;
+}
+
+.restaurar:focus-visible {
+  outline: 2px solid rgba(255, 193, 7, 0.6);
+  outline-offset: 1px;
+}
+
+.restaurar:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.alteracoes {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alteracoes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.campo {
+  min-width: 130px;
+  color: #495057;
+  font-weight: 600;
+}
+
+.antes {
+  color: #c82333;
+  text-decoration: line-through;
+  overflow-wrap: anywhere;
+}
+
+.depois {
+  color: #1e7e46;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.vazio,
+.aviso {
+  margin: 0;
+  padding: 24px 0;
+  color: #6c757d;
+  text-align: center;
+  font-size: 14px;
+}
+
+.aviso {
+  padding: 0;
+  font-size: 13px;
+}
+
+.erro {
+  margin: 0;
+  padding: 8px 24px 0;
+  color: #c82333;
+  font-size: 14px;
+}
+
+.corpo .erro {
+  padding: 0;
+}
+
+@media (max-width: 560px) {
+  .usuarioControles {
+    grid-template-columns: 1fr;
+  }
+
+  .entradaTopo time {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .campo {
+    min-width: 100%;
+  }
+}

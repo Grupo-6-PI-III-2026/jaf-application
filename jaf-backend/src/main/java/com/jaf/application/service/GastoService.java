@@ -45,6 +45,7 @@ public class GastoService {
     private final PagamentoReembolsoRepository pagamentos;
     private final NotaFiscalRepository notas;
     private final ArquivoService arquivos;
+    private final GastoHistoricoService historico;
 
     @org.springframework.beans.factory.annotation.Value("${app.gasto.restringir-autor:false}")
     private boolean restringirAutor;
@@ -56,7 +57,8 @@ public class GastoService {
                         AcessoObraService acesso,
                         PagamentoReembolsoRepository pagamentos,
                         NotaFiscalRepository notas,
-                        ArquivoService arquivos) {
+                        ArquivoService arquivos,
+                        GastoHistoricoService historico) {
         this.gastoRepository = gastoRepository;
         this.funcionarioRepository = funcionarioRepository;
         this.obraRepository = obraRepository;
@@ -65,6 +67,7 @@ public class GastoService {
         this.pagamentos = pagamentos;
         this.notas = notas;
         this.arquivos = arquivos;
+        this.historico = historico;
     }
 
     @Transactional
@@ -95,6 +98,7 @@ public class GastoService {
         gasto.setFuncionario(funcionario);
         gasto.setObra(obra);
         Gasto salvo = gastoRepository.save(gasto);
+        historico.registrarCriacao(salvo);
         AuditLog.registrar("GASTO_CRIADO", "Gasto", salvo.getId(), null, resumo(salvo));
         return salvo;
     }
@@ -180,6 +184,35 @@ public class GastoService {
 
     @Transactional
     public Gasto atualizar(Long id, GastoDto dto) {
+        return atualizar(id, dto, null);
+    }
+
+    /**
+     * Devolve o gasto à versão que ele tinha logo depois de uma entrada do histórico. Passa pelas mesmas regras de
+     * uma edição comum (acesso, alocação, pagamentos...) e fica registrada como nova entrada, sem apagar nada.
+     */
+    @Transactional
+    public Gasto restaurar(Long id, Long entradaId) {
+        Gasto existente = gastoRepository.buscarParaAtualizar(id)
+                .orElseThrow(() -> new NotFoundException("Gasto nao encontrado."));
+        acesso.exigirObra(existente.getObra().getId());
+        var alvo = historico.estadoApos(existente, entradaId);
+        if (alvo.equals(historico.fotografar(existente))) throw new Conflict("O gasto já está nesta versão.");
+        if (alvo.get("responsavelId").isBlank() || alvo.get("obraId").isBlank())
+            throw new Conflict("Esta versão não pode ser restaurada: o histórico não guardou o responsável ou a obra.");
+        GastoDto dto = new GastoDto();
+        dto.setDescricao(alvo.get("descricao"));
+        dto.setCategoria(alvo.get("categoria"));
+        dto.setMetodoPagamento(alvo.get("metodoPagamento"));
+        dto.setEtapa(alvo.get("etapa").isBlank() ? null : alvo.get("etapa"));
+        dto.setValor(new BigDecimal(alvo.get("valor")));
+        dto.setDtGasto(java.time.LocalDate.parse(alvo.get("dtGasto")));
+        dto.setFuncionarioId(Long.valueOf(alvo.get("responsavelId")));
+        dto.setObraId(Long.valueOf(alvo.get("obraId")));
+        return atualizar(id, dto, entradaId);
+    }
+
+    private Gasto atualizar(Long id, GastoDto dto, Long restauradoDe) {
         Gasto existente = gastoRepository.buscarParaAtualizar(id)
                 .orElseThrow(() -> new NotFoundException("Gasto nao encontrado."));
         acesso.exigirObra(existente.getObra().getId());
@@ -212,6 +245,7 @@ public class GastoService {
         }
 
         String antes = resumo(existente);
+        var fotoAntes = historico.fotografar(existente);
         existente.setDescricao(dto.getDescricao());
         existente.setCategoria(dto.getCategoria());
         boolean reembolsavel = ehReembolso(dto.getMetodoPagamento());
@@ -224,6 +258,7 @@ public class GastoService {
         existente.setFuncionario(funcionario);
         existente.setObra(obra);
         Gasto salvo = gastoRepository.save(existente);
+        historico.registrarEdicao(salvo, fotoAntes, restauradoDe);
         AuditLog.registrar("GASTO_ATUALIZADO", "Gasto", salvo.getId(), antes, resumo(salvo));
         return salvo;
     }

@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Plus,
+  History,
   Pencil,
   Upload,
   X,
@@ -33,6 +34,9 @@ import ReembolsoModal from "../../Components/Financeiro/ReembolsoModal";
 import NotasFiscaisGasto from "../../Components/NotasFiscais/NotasFiscaisGasto";
 import ResumoReembolsos from "../../Components/Financeiro/ResumoReembolsos";
 import ExportarGastosModal from "../../Components/ExportarGastos/ExportarGastosModal";
+import HistoricoGastosModal from "../../Components/HistoricoGastos/HistoricoGastosModal";
+import { formatarQuando } from "../../Components/HistoricoGastos/historicoUtils";
+import { historicoGastoService, type EntradaHistorico } from "../../Service/Gastos/historicoGastoService";
 import { dataValida, erroApi } from "../../Utils/financeiro";
 import { tratarErroApi } from "../../Utils/erro";
 import { validarNotaFiscal } from "../../Utils/arquivo";
@@ -135,6 +139,8 @@ export default function DetalhamentoObras() {
   const [modalEdicaoAberto, setModalEdicaoAberto] = useState(false);
   const [modalDeleteAberto, setModalDeleteAberto] = useState(false);
   const [modalExportacaoAberto, setModalExportacaoAberto] = useState(false);
+  // undefined = fechado; null = histórico de todos os gastos da obra; gasto = histórico de um gasto.
+  const [historicoGasto, setHistoricoGasto] = useState<Gasto | null | undefined>(undefined);
   const [salvandoGasto, setSalvandoGasto] = useState(false);
   const envioGastoEmCurso = useRef(false);
   const ocrEmCurso = useRef<AbortController | null>(null);
@@ -672,9 +678,26 @@ export default function DetalhamentoObras() {
     finally { setExcluindoGastoId(null); }
   }
 
+  async function restaurarVersaoGasto(entrada: EntradaHistorico): Promise<boolean> {
+    if (!podeEditarGasto) return false;
+    const mensagem = `Restaurar o gasto “${entrada.gastoDescricao}” para a versão de ${formatarQuando(entrada.criadoEm)}? Os dados atuais serão substituídos; a restauração fica registrada no histórico e nada é apagado.`;
+    if (!await confirm(mensagem)) return false;
+    try {
+      await historicoGastoService.restaurar(entrada.gastoId, entrada.id);
+      setRevisaoFinanceira((r) => r + 1);
+      toast.success("Gasto restaurado");
+      return true;
+    } catch (e) {
+      toast.error(erroApi(e, "Não foi possível restaurar o gasto"));
+      return false;
+    }
+  }
+
   function renderizarAcoesGasto(gasto: Gasto) {
-    if (!podeEditarGasto && !podeDeletarGasto) return null;
     return <div className={styles.acoesGasto}>
+      <button className={styles.botaoIcone} type="button" aria-label="Histórico de edições do gasto" title="Histórico de edições" onClick={() => setHistoricoGasto(gasto)}>
+        <History size={15} aria-hidden="true" />
+      </button>
       {podeEditarGasto && (
         <button className={styles.botaoIcone} type="button" aria-label="Editar gasto" title="Editar gasto" onClick={() => editarGasto(gasto)}>
           <Pencil size={15} aria-hidden="true" />
@@ -1135,6 +1158,9 @@ export default function DetalhamentoObras() {
                 Ver estatísticas
               </button>
             )}
+            <button type="button" className={styles.botaoSecundario} onClick={() => setHistoricoGasto(null)}>
+              Histórico de edições
+            </button>
             {podeGerarRelatorio && (
               <button type="button" className={styles.botaoSecundario} onClick={() => setModalExportacaoAberto(true)}>
                 Exportar
@@ -1382,6 +1408,14 @@ export default function DetalhamentoObras() {
         </div>}
       </div>
       </>}
+      {historicoGasto !== undefined && obra && podeVisualizarGastos && (
+        <HistoricoGastosModal
+          obraId={obra.id}
+          gasto={historicoGasto ? { id: historicoGasto.id, descricao: historicoGasto.descricao } : null}
+          onClose={() => setHistoricoGasto(undefined)}
+          onRestaurar={podeEditarGasto ? restaurarVersaoGasto : undefined}
+        />
+      )}
       {modalExportacaoAberto && obra && (
         <ExportarGastosModal
           obraId={obra.id}

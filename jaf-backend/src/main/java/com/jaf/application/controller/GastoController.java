@@ -1,9 +1,11 @@
 package com.jaf.application.controller;
 
 import com.jaf.application.dto.GastoDto;
+import com.jaf.application.dto.GastoHistoricoResponse;
 import com.jaf.application.dto.GastoResponse;
 import com.jaf.application.dto.PageResponse;
 import com.jaf.application.model.Gasto;
+import com.jaf.application.service.GastoHistoricoService;
 import com.jaf.application.service.GastoService;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
@@ -25,9 +27,11 @@ import org.springframework.format.annotation.DateTimeFormat;
 @Transactional
 public class GastoController {
     private final GastoService gastoService;
+    private final GastoHistoricoService historicoService;
 
-    public GastoController(GastoService gastoService) {
+    public GastoController(GastoService gastoService, GastoHistoricoService historicoService) {
         this.gastoService = gastoService;
+        this.historicoService = historicoService;
     }
 
     @PostMapping
@@ -72,6 +76,24 @@ public class GastoController {
         return ResponseEntity.ok(PageResponse.de(resposta));
     }
 
+    /** Histórico de edições dos gastos de uma obra (todos, ou só de um gasto), com filtro por usuário e data. */
+    @GetMapping("/historico")
+    @PreAuthorize("hasAuthority('VISUALIZAR_GASTOS')")
+    public ResponseEntity<GastoHistoricoResponse.Lista> historico(
+            @RequestParam Long obraId,
+            @RequestParam(required = false) Long gastoId,
+            @RequestParam(required = false) Long usuarioId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return ResponseEntity.ok(historicoService.listar(obraId, gastoId, usuarioId, from, to));
+    }
+
+    @GetMapping("/historico/usuarios")
+    @PreAuthorize("hasAuthority('VISUALIZAR_GASTOS')")
+    public ResponseEntity<List<GastoHistoricoResponse.Editor>> editoresDoHistorico(@RequestParam Long obraId) {
+        return ResponseEntity.ok(historicoService.editores(obraId));
+    }
+
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('VISUALIZAR_GASTOS')")
     public ResponseEntity<GastoResponse> buscarPorId(@PathVariable Long id, Authentication authentication) {
@@ -82,6 +104,13 @@ public class GastoController {
     @PreAuthorize("hasAuthority('EDITAR_GASTO')")
     public ResponseEntity<GastoResponse> atualizar(@PathVariable Long id, @Valid @RequestBody GastoDto dto, Authentication authentication) {
         return ResponseEntity.ok(resposta(gastoService.atualizar(id, dto), authentication));
+    }
+
+    /** Devolve o gasto à versão que ele tinha logo depois de uma entrada do histórico. */
+    @PostMapping("/{id}/restaurar/{entradaId}")
+    @PreAuthorize("hasAuthority('EDITAR_GASTO')")
+    public ResponseEntity<GastoResponse> restaurar(@PathVariable Long id, @PathVariable Long entradaId, Authentication authentication) {
+        return ResponseEntity.ok(resposta(gastoService.restaurar(id, entradaId), authentication));
     }
 
     @DeleteMapping("/{id}")
