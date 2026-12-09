@@ -9,6 +9,7 @@ interface ExportarGastosModalProps {
   periodoInicial: { from: string; to: string };
   funcionarioId?: number;
   metodoPagamento?: string;
+  categoria?: string;
   statusReembolso?: string;
   onClose: () => void;
 }
@@ -18,6 +19,7 @@ export default function ExportarGastosModal({
   periodoInicial,
   funcionarioId,
   metodoPagamento,
+  categoria,
   statusReembolso,
   onClose,
 }: ExportarGastosModalProps) {
@@ -37,6 +39,7 @@ export default function ExportarGastosModal({
         to: to || undefined,
         funcionarioId,
         metodoPagamento,
+        categoria,
         statusReembolso,
         formato,
       });

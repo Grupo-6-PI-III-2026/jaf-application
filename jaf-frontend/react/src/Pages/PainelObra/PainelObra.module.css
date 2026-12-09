@@ -1,0 +1,520 @@
+/* Painel de fechamento da obra. Mesmos tokens das telas de obra.
+   Barras numa cor só (#b8860b: passa luminosidade, croma e 3:1 no branco); o valor vai escrito ao lado. */
+.pagina {
+  --cor-fundo: #f8f9fa;
+  --cor-superficie: #fff;
+  --cor-superficie-suave: #f1f3f5;
+  --cor-borda: #e9ecef;
+  --cor-texto: #2b2b2b;
+  --cor-texto-secundario: #6c757d;
+  --cor-destaque: #ffc107;
+  --cor-barra: #b8860b;
+  --cor-barra-fraca: #dee2e6;
+  --cor-perigo: #c82333;
+  --raio-card: 12px;
+  --sombra-card: 0 1px 3px rgba(43, 43, 43, 0.06);
+  padding: 28px 32px;
+  background: var(--cor-fundo);
+  color: var(--cor-texto);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.cabecalho {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.cabecalho h1 {
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.cabecalho p {
+  margin-top: 4px;
+  color: var(--cor-texto-secundario);
+  font-size: 14px;
+}
+
+.acoes {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.botaoSecundario {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid #ced4da;
+  border-radius: 8px;
+  background: var(--cor-superficie);
+  color: var(--cor-texto);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.botaoSecundario:hover {
+  border-color: var(--cor-texto);
+}
+
+/* ---------- Escolha do mês ---------- */
+.seletorMes {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+}
+
+.seletorMes button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid #ced4da;
+  border-radius: 8px;
+  background: var(--cor-superficie);
+  color: var(--cor-texto);
+  cursor: pointer;
+}
+
+.seletorMes button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.seletorMes select {
+  height: 40px;
+  min-width: 220px;
+  padding: 0 12px;
+  border: 1px solid #ced4da;
+  border-radius: 8px;
+  background: var(--cor-superficie);
+  color: var(--cor-texto);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.seletorMes button:focus-visible,
+.seletorMes select:focus-visible,
+.coluna:focus-visible,
+.botaoSecundario:focus-visible,
+.barraLinha:focus-visible,
+.cardAcao:focus-visible,
+.linkLinha:focus-visible {
+  outline: 2px solid var(--cor-destaque);
+  outline-offset: 2px;
+}
+
+.ocultoVisualmente {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------- Cards ---------- */
+.numeros {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+}
+
+.duasColunas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+
+.card {
+  position: relative;
+  min-width: 0;
+  padding: 20px 22px;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-card);
+  background: var(--cor-superficie);
+  box-shadow: var(--sombra-card);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Card clicável: o botão do rodapé estica um ::after por cima do card inteiro. */
+.cardClicavel {
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cardClicavel:hover {
+  border-color: #ced4da;
+  box-shadow: 0 4px 12px rgba(43, 43, 43, 0.08);
+}
+
+.cardAcao {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  margin-top: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cor-texto-secundario);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cardAcao::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--raio-card);
+}
+
+.cardClicavel:hover .cardAcao {
+  color: var(--cor-texto);
+}
+
+.conteudo {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* Trocando de mês: mantém o mês anterior na tela, esmaecido, até chegar o novo. */
+.atualizando {
+  opacity: 0.6;
+  transition: opacity 0.15s ease;
+}
+
+.centro {
+  align-self: center;
+}
+
+.rotulo {
+  color: var(--cor-texto-secundario);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.titulo {
+  font-size: 17px;
+}
+
+.numero {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.numeroAlerta {
+  color: var(--cor-perigo);
+}
+
+.nota {
+  color: var(--cor-texto-secundario);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.vazio {
+  padding: 20px 0;
+  color: var(--cor-texto-secundario);
+  font-size: 14px;
+  text-align: center;
+}
+
+.trilhoFino {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--cor-superficie-suave);
+  overflow: hidden;
+}
+
+.preenchidoFino {
+  height: 100%;
+  border-radius: 4px;
+  background: var(--cor-barra);
+}
+
+.preenchidoAlerta {
+  background: var(--cor-perigo);
+}
+
+/* ---------- Barras horizontais ---------- */
+.barras {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 4px;
+}
+
+.barraLinha {
+  display: grid;
+  /* Coluna do valor com largura fixa: todos os trilhos têm o mesmo tamanho e as barras ficam na mesma escala. */
+  grid-template-columns: minmax(110px, 30%) minmax(0, 1fr) 150px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: -6px -8px;
+  padding: 6px 8px;
+  box-sizing: content-box;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.barraLinha {
+  cursor: pointer;
+}
+
+button.barraLinha:hover {
+  background: var(--cor-superficie-suave);
+}
+
+.barraNome {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.barraTrilho {
+  height: 14px;
+}
+
+.barra {
+  display: block;
+  height: 100%;
+  min-width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--cor-barra);
+}
+
+.barraValor {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.barraValor small {
+  color: var(--cor-texto-secundario);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* ---------- Reembolsos ---------- */
+.tabela {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.tabela th,
+.tabela td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--cor-borda);
+  text-align: left;
+}
+
+.tabela th {
+  color: var(--cor-texto-secundario);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.direita {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.linhaClicavel {
+  cursor: pointer;
+}
+
+.linhaClicavel:hover td {
+  background: var(--cor-superficie-suave);
+}
+
+.linkLinha {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--cor-texto);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.forte {
+  font-weight: 700;
+}
+
+.situacao {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.situacao_pago { background: #e6f6ea; color: #1e6b2e; }
+.situacao_parcial { background: #fff4d6; color: #7a5600; }
+.situacao_pendente { background: #fdecee; color: #a71d2a; }
+
+/* ---------- Gasto por mês ---------- */
+.colunas {
+  list-style: none;
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  overflow-x: auto;
+  padding-top: 4px;
+}
+
+.colunas li {
+  flex: 1 0 56px;
+  display: flex;
+}
+
+.coluna {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 2px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cor-texto);
+  cursor: pointer;
+  font: inherit;
+}
+
+.coluna:hover:not(:disabled) {
+  background: var(--cor-superficie-suave);
+}
+
+.coluna:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.colunaValor {
+  min-height: 16px;
+  color: var(--cor-texto-secundario);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.colunaArea {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 140px;
+  border-bottom: 1px solid var(--cor-borda);
+}
+
+.colunaBarra {
+  width: min(28px, 70%);
+  border-radius: 4px 4px 0 0;
+  background: var(--cor-barra-fraca);
+}
+
+.colunaMes {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 13px;
+  text-transform: capitalize;
+}
+
+.colunaMes small {
+  color: var(--cor-texto-secundario);
+  font-size: 11px;
+}
+
+/* Mês escolhido em destaque; os outros ficam em cinza para comparação. */
+.colunaAtiva .colunaBarra {
+  background: var(--cor-barra);
+}
+
+.colunaAtiva .colunaValor,
+.colunaAtiva .colunaMes {
+  color: var(--cor-texto);
+  font-weight: 700;
+}
+
+/* ---------- Responsivo ---------- */
+@media (max-width: 1099.98px) {
+  .duasColunas {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .pagina {
+    padding: 16px;
+  }
+
+  .numeros {
+    grid-template-columns: 1fr;
+  }
+
+  .seletorMes {
+    align-self: stretch;
+  }
+
+  .seletorMes label,
+  .seletorMes select {
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .barraLinha {
+    grid-template-columns: 1fr auto;
+  }
+
+  .barraTrilho {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .tabela th:nth-child(2),
+  .tabela td:nth-child(2),
+  .tabela th:nth-child(3),
+  .tabela td:nth-child(3) {
+    display: none;
+  }
+}

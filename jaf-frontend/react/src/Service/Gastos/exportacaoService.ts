@@ -8,6 +8,7 @@ export interface ExportacaoGastosParams {
   to?: string;
   funcionarioId?: number;
   metodoPagamento?: string;
+  categoria?: string;
   statusReembolso?: string;
   formato: FormatoExportacao;
 }

@@ -48,53 +48,63 @@ public interface GastoRepository extends JpaRepository<Gasto, Long>, org.springf
     Page<Gasto> findByObraIdAndCategoria(Long obraId, String categoria, Pageable pageable);
     Page<Gasto> findByObraIdAndMetodoPagamento(Long obraId, String metodoPagamento, Pageable pageable);
 
-    interface TotalPorCategoria {
-        String getCategoria();
-        BigDecimal getTotal();
-    }
-
-    interface TotalPorData {
-        LocalDate getDtGasto();
-        BigDecimal getTotal();
-    }
-
-    String FILTRO_PERIODO_ETAPA = """
-            g.obra.id = :obraId and g.dtGasto >= :de and g.dtGasto <= :ate
-            and (:todas = true or g.etapa = :etapa)
-            """;
-
     @org.springframework.data.jpa.repository.Query("select coalesce(sum(g.valor), 0) from Gasto g where g.obra.id = :obraId")
     BigDecimal somarPorObra(@Param("obraId") Long obraId);
 
-    @org.springframework.data.jpa.repository.Query("select coalesce(sum(g.valor), 0) from Gasto g where " + FILTRO_PERIODO_ETAPA)
-    BigDecimal somarPeriodoEtapa(@Param("obraId") Long obraId, @Param("de") LocalDate de, @Param("ate") LocalDate ate,
-                                 @Param("todas") boolean todas, @Param("etapa") String etapa);
+    // ---------- Painel de fechamento da obra ----------
+
+    /** Soma e contagem de um grupo (forma de pagamento, categoria...). */
+    interface TotalAgrupado {
+        String getChave();
+        BigDecimal getTotal();
+        long getQuantidade();
+    }
+
+    interface TotalPorFuncionario {
+        Long getFuncionarioId();
+        String getNome();
+        BigDecimal getTotal();
+        long getQuantidade();
+    }
+
+    interface TotalPorMes {
+        int getAno();
+        int getMes();
+        BigDecimal getTotal();
+    }
+
+    String FILTRO_PAINEL = "g.obra.id = :obraId and g.dtGasto >= :de and g.dtGasto <= :ate";
+    String REEMBOLSAVEL = "(g.reembolsavel = true or upper(trim(g.metodoPagamento)) = 'REEMBOLSO')";
 
     @org.springframework.data.jpa.repository.Query("""
-            select coalesce(sum(g.valor), 0) from Gasto g where
-            """ + FILTRO_PERIODO_ETAPA + """
-            and (g.reembolsavel = true or upper(trim(g.metodoPagamento)) = 'REEMBOLSO')
+            select extract(year from g.dtGasto) as ano, extract(month from g.dtGasto) as mes, sum(g.valor) as total
+            from Gasto g where g.obra.id = :obraId
+            group by extract(year from g.dtGasto), extract(month from g.dtGasto)
             """)
-    BigDecimal somarReembolsaveis(@Param("obraId") Long obraId, @Param("de") LocalDate de, @Param("ate") LocalDate ate,
-                                  @Param("todas") boolean todas, @Param("etapa") String etapa);
+    List<TotalPorMes> totaisPorMes(@Param("obraId") Long obraId);
 
-    @org.springframework.data.jpa.repository.Query("""
-            select g.categoria as categoria, sum(g.valor) as total from Gasto g where
-            """ + FILTRO_PERIODO_ETAPA + """
-            group by g.categoria order by min(g.id)
-            """)
-    List<TotalPorCategoria> totaisPorCategoria(@Param("obraId") Long obraId, @Param("de") LocalDate de, @Param("ate") LocalDate ate,
-                                               @Param("todas") boolean todas, @Param("etapa") String etapa);
+    @org.springframework.data.jpa.repository.Query("select coalesce(sum(g.valor), 0) from Gasto g where g.obra.id = :obraId and g.dtGasto <= :ate")
+    BigDecimal somarAte(@Param("obraId") Long obraId, @Param("ate") LocalDate ate);
 
-    @org.springframework.data.jpa.repository.Query("""
-            select g.dtGasto as dtGasto, sum(g.valor) as total from Gasto g where
-            """ + FILTRO_PERIODO_ETAPA + """
-            and g.categoria in :categorias
-            group by g.dtGasto
-            """)
-    List<TotalPorData> totaisPorData(@Param("obraId") Long obraId, @Param("de") LocalDate de, @Param("ate") LocalDate ate,
-                                     @Param("todas") boolean todas, @Param("etapa") String etapa,
-                                     @Param("categorias") Collection<String> categorias);
+    @org.springframework.data.jpa.repository.Query("select g.metodoPagamento as chave, sum(g.valor) as total, count(g) as quantidade from Gasto g where "
+            + FILTRO_PAINEL + " group by g.metodoPagamento")
+    List<TotalAgrupado> totaisPorPagamento(@Param("obraId") Long obraId, @Param("de") LocalDate de, @Param("ate") LocalDate ate);
+
+    @org.springframework.data.jpa.repository.Query("select g.categoria as chave, sum(g.valor) as total, count(g) as quantidade from Gasto g where "
+            + FILTRO_PAINEL + " group by g.categoria")
+    List<TotalAgrupado> totaisPorCategoria(@Param("obraId") Long obraId, @Param("de") LocalDate de, @Param("ate") LocalDate ate);
+
+    String SOMA_POR_FUNCIONARIO = "select g.funcionario.id as funcionarioId, g.funcionario.nome as nome, sum(g.valor) as total, "
+            + "count(g) as quantidade from Gasto g where ";
+
+    @org.springframework.data.jpa.repository.Query(SOMA_POR_FUNCIONARIO + FILTRO_PAINEL + " group by g.funcionario.id, g.funcionario.nome")
+    List<TotalPorFuncionario> totaisPorFuncionario(@Param("obraId") Long obraId, @Param("de") LocalDate de, @Param("ate") LocalDate ate);
+
+    /** Só os gastos que o funcionário pagou do próprio bolso (a reembolsar). */
+    @org.springframework.data.jpa.repository.Query(SOMA_POR_FUNCIONARIO + FILTRO_PAINEL + " and " + REEMBOLSAVEL
+            + " group by g.funcionario.id, g.funcionario.nome")
+    List<TotalPorFuncionario> reembolsaveisPorFuncionario(@Param("obraId") Long obraId, @Param("de") LocalDate de, @Param("ate") LocalDate ate);
+
     interface TotalPorObra {
         Long getObraId();
         BigDecimal getTotal();

@@ -13,7 +13,7 @@ const getBreadcrumb = (pathname: string) => {
   if (pathname === "/obras/criar") return ["Obras", "Nova obra"];
   if (pathname === "/permissoes") return ["Administração", "Perfis de acesso"];
   if (/^\/obras\/\d+\/alocacoes$/.test(pathname)) return ["Obras", "Alocações"];
-  if (/^\/obras\/detalhamento\/\d+\/financeiro$/.test(pathname)) return ["Obras", "Detalhes da obra", "Financeiro"];
+  if (/^\/obras\/detalhamento\/\d+\/financeiro$/.test(pathname)) return ["Obras", "Detalhes da obra", "Dashboard"];
   if (/^\/obras\/detalhamento(\/\d+)?$/.test(pathname)) return ["Obras", "Detalhes da obra"];
   return ["JAF"];
 };

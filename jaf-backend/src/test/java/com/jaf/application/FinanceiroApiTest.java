@@ -64,9 +64,20 @@ class FinanceiroApiTest {
             mvc.perform(get("/obras/{id}/financeiro", obra.getId()).with(usuario(pessoa, "VISUALIZAR_GASTOS"))).andExpect(status().isForbidden());
             mvc.perform(put("/obras/{id}/financeiro", obra.getId()).with(usuario(pessoa)).with(csrf()).contentType("application/json").content("{\"totalRecebido\":1000}"))
                     .andExpect(status().isForbidden());
-            mvc.perform(get("/dashboard/stats").param("obraId", obra.getId().toString()).with(usuario(pessoa, "VISUALIZAR_GASTOS")))
+            mvc.perform(get("/obras/{id}/painel", obra.getId()).with(usuario(pessoa, "VISUALIZAR_GASTOS")))
                     .andExpect(status().isForbidden());
         }
+    }
+    @Test void painelDoAdminSoAceitaMesQueJaAconteceu() throws Exception {
+        var mesAtual = java.time.YearMonth.now().toString();
+        mvc.perform(get("/obras/{id}/painel", obra.getId()).with(usuario(admin, "VISUALIZAR_GASTOS")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.periodo").value(mesAtual))
+                .andExpect(jsonPath("$.meses[0]").value(mesAtual)).andExpect(jsonPath("$.total").value(100))
+                .andExpect(jsonPath("$.reembolsos[0].falta").value(100)).andExpect(jsonPath("$.orcamento.valor").value(9000));
+        mvc.perform(get("/obras/{id}/painel", obra.getId()).param("periodo", java.time.YearMonth.now().plusMonths(1).toString())
+                .with(usuario(admin, "VISUALIZAR_GASTOS"))).andExpect(status().isBadRequest());
+        mvc.perform(get("/obras/{id}/painel", obra.getId()).param("periodo", "maio").with(usuario(admin, "VISUALIZAR_GASTOS")))
+                .andExpect(status().isBadRequest());
     }
     @Test void respostasDeObraEGastoNaoVazamOrcamentoOuRecebido() throws Exception {
         mvc.perform(get("/obras/{id}", obra.getId()).with(usuario(engenheiro, "VISUALIZAR_OBRA")))
