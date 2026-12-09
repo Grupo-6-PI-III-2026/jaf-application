@@ -9,6 +9,7 @@ import {
   iniciais,
   plural,
   registravel,
+  ROTULO_STATUS,
   temRegistro,
   totalizarEquipe,
   type PermissoesPresenca,
@@ -113,6 +114,9 @@ export default function RegistroDiario({
                 <span className={styles.situacao}>
                   {dia.status === "PENDENTE" && <span className={styles.tagPendente}>Pendente</span>}
                   {dia.status === "NAO_ALOCADO" && <span className={styles.tagNeutra}>Não alocado nesta data</span>}
+                  {(dia.status === "OUTRA_OBRA" || dia.status === "FOLGA" || dia.status === "ATESTADO") && (
+                    <span className={styles.tagNeutra}>{ROTULO_STATUS[dia.status]} (use “Por pessoa” para alterar)</span>
+                  )}
                 </span>
 
                 <div className={styles.escolha} role="group" aria-label={`Presença de ${nome}`}>

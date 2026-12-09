@@ -110,7 +110,8 @@ export const ehFimDeSemana = (iso: string) => [0, 6].includes(paraData(iso).getD
 export const temRegistro = (status: StatusDia) => status === "PRESENTE" || status === "AUSENTE";
 
 /** Dias em que faz sentido registrar: o colaborador estava alocado e a data não é futura. */
-export const registravel = (status: StatusDia) => status !== "NAO_ALOCADO" && status !== "FUTURO";
+export const registravel = (status: StatusDia) =>
+  status !== "NAO_ALOCADO" && status !== "FUTURO" && status !== "OUTRA_OBRA" && status !== "FOLGA" && status !== "ATESTADO";
 
 /** Status que o dia assume quando o registro é apagado. */
 export const statusSemRegistro = (iso: string): StatusDia => (ehFimDeSemana(iso) ? "FIM_DE_SEMANA" : "PENDENTE");
@@ -145,6 +146,9 @@ export const ROTULO_STATUS: Record<StatusDia, string> = {
   FIM_DE_SEMANA: "Fim de semana, sem registro",
   NAO_ALOCADO: "Não alocado",
   FUTURO: "Data futura",
+  OUTRA_OBRA: "Registrado em outra obra",
+  FOLGA: "Folga",
+  ATESTADO: "Atestado",
 };
 
 export interface Totais {
@@ -192,7 +196,7 @@ export function iniciais(nome: string): string {
   return (primeira + ultima).toUpperCase();
 }
 
-const LETRA_CSV: Partial<Record<StatusDia, string>> = { PRESENTE: "P", AUSENTE: "F", PENDENTE: "?" };
+const LETRA_CSV: Partial<Record<StatusDia, string>> = { PRESENTE: "P", AUSENTE: "F", PENDENTE: "?", OUTRA_OBRA: "O", FOLGA: "Fo", ATESTADO: "At" };
 
 /** Planilha do quadro (separador ";" e BOM para o Excel em pt-BR abrir com acentos). */
 export function gerarCsv(colaboradores: ColaboradorPresenca[], intervalo: Intervalo): string {
@@ -214,7 +218,7 @@ export function gerarCsv(colaboradores: ColaboradorPresenca[], intervalo: Interv
       ];
     }),
     [],
-    ["Legenda: P = presente, F = falta, ? = pendente (dia útil sem registro)"],
+    ["Legenda: P = presente, F = falta, ? = pendente (dia útil sem registro), O = em outra obra, Fo = folga, At = atestado"],
   ];
   return "﻿" + linhas.map((linha) => linha.map(escapar).join(";")).join("\r\n");
 }

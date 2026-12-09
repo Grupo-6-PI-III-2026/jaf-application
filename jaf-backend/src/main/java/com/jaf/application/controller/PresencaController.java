@@ -1,11 +1,14 @@
 package com.jaf.application.controller;
 
 import com.jaf.application.dto.PresencaDiaRequest;
+import com.jaf.application.dto.PresencaPessoaDto;
+import com.jaf.application.dto.PresencaPessoaRegistrosRequest;
 import com.jaf.application.dto.PresencaDto;
 import com.jaf.application.dto.PresencaRegistrosRequest;
 import com.jaf.application.dto.PresencaResumoDto;
 import com.jaf.application.dto.PresencaListarDto;
 import com.jaf.application.dto.PresencaResponseDto;
+import com.jaf.application.service.PresencaPessoaService;
 import com.jaf.application.service.PresencaService;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -24,9 +27,11 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 @SecurityRequirement(name = "Bearer")
 public class PresencaController {
     private final PresencaService presencaService;
+    private final PresencaPessoaService presencaPessoaService;
 
-    public PresencaController(PresencaService presencaService) {
+    public PresencaController(PresencaService presencaService, PresencaPessoaService presencaPessoaService) {
         this.presencaService = presencaService;
+        this.presencaPessoaService = presencaPessoaService;
     }
 
     @PostMapping
@@ -87,6 +92,36 @@ public class PresencaController {
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate data,
             @Valid @RequestBody PresencaDiaRequest request) {
         presencaService.registrarDia(obraId, data, request);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Pessoas cuja presença pode ser lançada por pessoa (alocadas em obras que o usuário gerencia). */
+    @GetMapping("/funcionarios")
+    @PreAuthorize("hasAuthority('VISUALIZAR_PRESENCAS')")
+    public ResponseEntity<List<PresencaPessoaDto.PessoaDisponivel>> listarPessoas() {
+        return ResponseEntity.ok(presencaPessoaService.listarPessoas());
+    }
+
+    /** Mês de uma pessoa, como a planilha de ponto: o local de cada dia e o total de diárias por obra. */
+    @GetMapping("/funcionario/{funcionarioId}/resumo")
+    @PreAuthorize("hasAuthority('VISUALIZAR_PRESENCAS')")
+    public ResponseEntity<PresencaPessoaDto> resumirPessoa(
+            @PathVariable Long funcionarioId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return ResponseEntity.ok(presencaPessoaService.resumir(funcionarioId, from, to));
+    }
+
+    /**
+     * Define onde a pessoa esteve em um ou mais dias (obra, atestado, folga ou limpar). Um local por dia.
+     * Dia vazio exige REGISTRAR_PRESENCA; trocar o que havia, EDITAR_PRESENCA; limpar, DELETAR_PRESENCA.
+     */
+    @PutMapping("/funcionario/{funcionarioId}/registros")
+    @PreAuthorize("hasAnyAuthority('REGISTRAR_PRESENCA', 'EDITAR_PRESENCA', 'DELETAR_PRESENCA')")
+    public ResponseEntity<Void> registrarPessoa(
+            @PathVariable Long funcionarioId,
+            @Valid @RequestBody PresencaPessoaRegistrosRequest request) {
+        presencaPessoaService.registrar(funcionarioId, request);
         return ResponseEntity.noContent().build();
     }
 

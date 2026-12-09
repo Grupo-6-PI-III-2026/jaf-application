@@ -35,9 +35,12 @@ const CLASSE_STATUS: Record<StatusDia, string> = {
   FIM_DE_SEMANA: styles.livre,
   NAO_ALOCADO: styles.naoAlocado,
   FUTURO: styles.livre,
+  OUTRA_OBRA: styles.naoAlocado,
+  FOLGA: styles.naoAlocado,
+  ATESTADO: styles.naoAlocado,
 };
 
-const CONTEUDO: Partial<Record<StatusDia, string>> = { PRESENTE: "P", AUSENTE: "F", NAO_ALOCADO: "–" };
+const CONTEUDO: Partial<Record<StatusDia, string>> = { PRESENTE: "P", AUSENTE: "F", NAO_ALOCADO: "–", OUTRA_OBRA: "O", FOLGA: "Fo", ATESTADO: "At" };
 const LARGURA_MENU = 180;
 // Com 31 dias: 200 + 3×48 + 31×22 ≈ 1030px, o mês inteiro cabe na tela a partir de ~1400px de janela.
 const LARGURA_NOME = 200;

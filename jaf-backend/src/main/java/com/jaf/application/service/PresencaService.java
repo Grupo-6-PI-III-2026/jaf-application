@@ -17,6 +17,7 @@ import com.jaf.application.model.Funcionario;
 import com.jaf.application.model.Obra;
 import com.jaf.application.model.Presenca;
 import com.jaf.application.repository.AlocacaoObraRepository;
+import com.jaf.application.repository.DiaEspecialRepository;
 import com.jaf.application.repository.FuncionarioRepository;
 import com.jaf.application.repository.ObraRepository;
 import com.jaf.application.repository.PresencaRepository;
@@ -47,18 +48,21 @@ public class PresencaService {
     private final ObraRepository obraRepository;
     private final AlocacaoObraRepository alocacaoObraRepository;
     private final AcessoObraService acesso;
+    private final DiaEspecialRepository diasEspeciais;
 
     public PresencaService(
             PresencaRepository presencaRepository,
             FuncionarioRepository funcionarioRepository,
             ObraRepository obraRepository,
             AlocacaoObraRepository alocacaoObraRepository,
-            AcessoObraService acesso) {
+            AcessoObraService acesso,
+            DiaEspecialRepository diasEspeciais) {
         this.presencaRepository = presencaRepository;
         this.funcionarioRepository = funcionarioRepository;
         this.obraRepository = obraRepository;
         this.alocacaoObraRepository = alocacaoObraRepository;
         this.acesso = acesso;
+        this.diasEspeciais = diasEspeciais;
     }
 
     public PresencaResponseDto criar(PresencaDto dto) {
@@ -82,6 +86,10 @@ public class PresencaService {
         if (presencaRepository.existsByFuncionarioIdAndObraIdAndData(
                 dto.getFuncionarioId(), dto.getObraId(), dto.getData())) {
             throw new Conflict("Já existe registro de presença para este funcionário nesta data.");
+        }
+        if (Boolean.TRUE.equals(dto.getPresente())) {
+            exigirDiaLivre(funcionario.getNome(), conflitosDeDia(java.util.Set.of(dto.getFuncionarioId()),
+                    dto.getData(), dto.getData(), dto.getObraId()).get(new ChaveDia(dto.getFuncionarioId(), dto.getData())), dto.getData());
         }
 
         Presenca presenca = new Presenca();
@@ -201,6 +209,9 @@ public class PresencaService {
                 .ifPresent(a -> pessoas.put(id, a.getFuncionario())));
         registros.forEach(p -> pessoas.putIfAbsent(p.getFuncionario().getId(), p.getFuncionario()));
 
+        // Dias já ocupados fora desta obra (trabalho em outra obra, folga ou atestado) não são pendência daqui.
+        Map<ChaveDia, StatusPresencaDia> ocupados = diasOcupados(pessoas.keySet(), from, to, obraId);
+
         Map<Long, Map<LocalDate, Presenca>> registroPorPessoaEDia = registros.stream().collect(Collectors.groupingBy(
                 p -> p.getFuncionario().getId(),
                 Collectors.toMap(Presenca::getData, p -> p, (a, b) -> a.getId() > b.getId() ? a : b)));
@@ -216,7 +227,11 @@ public class PresencaService {
                             var status = Boolean.TRUE.equals(registro.getPresente()) ? StatusPresencaDia.PRESENTE : StatusPresencaDia.AUSENTE;
                             return new PresencaResumoDto.Dia(dia, status, registro.getId());
                         }
-                        return new PresencaResumoDto.Dia(dia, statusSemRegistro(dia, alocacoes, hoje), null);
+                        var status = statusSemRegistro(dia, alocacoes, hoje);
+                        if (status == StatusPresencaDia.PENDENTE || status == StatusPresencaDia.FIM_DE_SEMANA) {
+                            status = ocupados.getOrDefault(new ChaveDia(funcionario.getId(), dia), status);
+                        }
+                        return new PresencaResumoDto.Dia(dia, status, null);
                     }).toList();
                     return new PresencaResumoDto.Colaborador(
                             funcionario.getId(), funcionario.getNome(), cargoNoPeriodo(funcionario, alocacoes, from, to), dias);
@@ -261,6 +276,9 @@ public class PresencaService {
                         (a, b) -> a.getId() > b.getId() ? a : b));
         boolean podeRegistrar = acesso.possuiPermissao(Permissao.REGISTRAR_PRESENCA);
         boolean podeEditar = acesso.possuiPermissao(Permissao.EDITAR_PRESENCA);
+        // Um local por dia: quem já está em outra obra, de folga ou com atestado no dia não pode constar como presente aqui.
+        Map<ChaveDia, String> conflitos = conflitosDeDia(
+                itens.stream().map(PresencaRegistrosRequest.Item::funcionarioId).collect(Collectors.toSet()), inicio, fim, obraId);
 
         List<Presenca> alterados = new ArrayList<>();
         for (PresencaRegistrosRequest.Item item : itens) {
@@ -269,6 +287,10 @@ public class PresencaService {
                     .filter(a -> alocadoNaData(a, data)).findFirst()
                     .orElseThrow(() -> new Conflict(nomeOuPadrao(alocacoesPorPessoa.get(item.funcionarioId()))
                             + " não está alocado nesta obra em " + data.format(DATA_BR) + "."));
+
+            if (Boolean.TRUE.equals(item.presente())) {
+                exigirDiaLivre(alocacao.getFuncionario().getNome(), conflitos.get(new ChaveDia(item.funcionarioId(), data)), data);
+            }
 
             Presenca presenca = existentes.get(new ChaveDia(item.funcionarioId(), data));
             if (presenca == null) {
@@ -321,6 +343,11 @@ public class PresencaService {
             throw new Conflict("Já existe registro de presença para este funcionário nesta data.");
         }
 
+        if (Boolean.TRUE.equals(dto.getPresente())) {
+            exigirDiaLivre(funcionario.getNome(), conflitosDeDia(java.util.Set.of(dto.getFuncionarioId()),
+                    dto.getData(), dto.getData(), dto.getObraId()).get(new ChaveDia(dto.getFuncionarioId(), dto.getData())), dto.getData());
+        }
+
         existente.setFuncionario(funcionario);
         existente.setObra(obra);
         existente.setData(dto.getData());
@@ -353,6 +380,37 @@ public class PresencaService {
     }
 
     private record ChaveDia(Long funcionarioId, LocalDate data) {
+    }
+
+    /** Dias em que a pessoa já tem trabalho em outra obra, folga ou atestado, com o motivo para a mensagem. */
+    private Map<ChaveDia, String> conflitosDeDia(java.util.Collection<Long> pessoas, LocalDate de, LocalDate ate, Long obraId) {
+        Map<ChaveDia, String> conflitos = new HashMap<>();
+        if (pessoas.isEmpty()) return conflitos;
+        presencaRepository.findByFuncionarioIdInAndDataBetweenAndPresenteTrueAndObraIdNot(pessoas, de, ate, obraId)
+                .forEach(p -> conflitos.putIfAbsent(new ChaveDia(p.getFuncionario().getId(), p.getData()),
+                        "já está registrado como presente em " + p.getObra().getTitulo()));
+        diasEspeciais.findByFuncionarioIdInAndDataBetween(pessoas, de, ate)
+                .forEach(d -> conflitos.putIfAbsent(new ChaveDia(d.getFuncionario().getId(), d.getData()),
+                        d.getTipo() == com.jaf.application.enums.TipoDiaEspecial.ATESTADO ? "está com atestado" : "está de folga"));
+        return conflitos;
+    }
+
+    private Map<ChaveDia, StatusPresencaDia> diasOcupados(java.util.Collection<Long> pessoas, LocalDate de, LocalDate ate, Long obraId) {
+        Map<ChaveDia, StatusPresencaDia> ocupados = new HashMap<>();
+        if (pessoas.isEmpty()) return ocupados;
+        presencaRepository.findByFuncionarioIdInAndDataBetweenAndPresenteTrueAndObraIdNot(pessoas, de, ate, obraId)
+                .forEach(p -> ocupados.putIfAbsent(new ChaveDia(p.getFuncionario().getId(), p.getData()), StatusPresencaDia.OUTRA_OBRA));
+        diasEspeciais.findByFuncionarioIdInAndDataBetween(pessoas, de, ate)
+                .forEach(d -> ocupados.put(new ChaveDia(d.getFuncionario().getId(), d.getData()),
+                        d.getTipo() == com.jaf.application.enums.TipoDiaEspecial.ATESTADO ? StatusPresencaDia.ATESTADO : StatusPresencaDia.FOLGA));
+        return ocupados;
+    }
+
+    private void exigirDiaLivre(String nome, String motivo, LocalDate data) {
+        if (motivo != null) {
+            throw new Conflict(nome + " " + motivo + " em " + data.format(DATA_BR)
+                    + ". Para alterar o dia, use o controle de presença por pessoa.");
+        }
     }
 
     private static LocalDate hoje() {

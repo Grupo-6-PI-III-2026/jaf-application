@@ -26,6 +26,7 @@ class PresencaServiceTest {
     @Mock ObraRepository obraRepository;
     @Mock AlocacaoObraRepository alocacaoObraRepository;
     @Mock AcessoObraService acesso;
+    @Mock DiaEspecialRepository diasEspeciais;
     @InjectMocks PresencaService service;
 
     private PresencaDto dto() {

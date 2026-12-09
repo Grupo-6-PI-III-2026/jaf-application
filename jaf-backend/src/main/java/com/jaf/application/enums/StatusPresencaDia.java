@@ -9,5 +9,10 @@ public enum StatusPresencaDia {
     /** Sábado ou domingo sem registro: não conta como pendência, mas pode ser registrado. */
     FIM_DE_SEMANA,
     NAO_ALOCADO,
-    FUTURO
+    FUTURO,
+    /** Sem registro nesta obra porque a pessoa foi registrada como presente em outra obra no dia. */
+    OUTRA_OBRA,
+    /** Folga ou atestado lançado no controle por pessoa: não é pendência desta obra. */
+    FOLGA,
+    ATESTADO
 }

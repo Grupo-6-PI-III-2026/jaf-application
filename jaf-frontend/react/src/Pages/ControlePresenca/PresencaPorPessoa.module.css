@@ -1,0 +1,155 @@
+.seletorPessoa {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 8px;
+}
+
+.seletorPessoa select {
+  min-width: 0;
+}
+
+.conteudo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  align-items: start;
+}
+
+.rolagem {
+  overflow-x: auto;
+  border-right: 1px solid #e9ecef;
+}
+
+.tabela,
+.tabelaResumo {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.tabela th,
+.tabela td,
+.tabelaResumo th,
+.tabelaResumo td {
+  padding: 8px 14px;
+  border-bottom: 1px solid #f1f3f5;
+  text-align: left;
+}
+
+.tabela thead th,
+.tabelaResumo thead th {
+  position: sticky;
+  top: 0;
+  background: #f8f9fa;
+  color: #6c757d;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.numero {
+  width: 90px;
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.diaSemana {
+  color: #6c757d;
+  text-transform: capitalize;
+}
+
+.fimDeSemana {
+  background: #f8f9fa;
+}
+
+.pendente td:first-child {
+  box-shadow: inset 3px 0 0 #ffc107;
+}
+
+.escolha {
+  width: 100%;
+  min-width: 190px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid #ced4da;
+  border-radius: 6px;
+  background: #fff;
+  color: #6c757d;
+  font: inherit;
+}
+
+.escolha:focus-visible {
+  outline: 2px solid rgba(255, 193, 7, 0.6);
+  outline-offset: 1px;
+}
+
+.escolha:disabled {
+  background: #f1f3f5;
+  cursor: not-allowed;
+}
+
+.escolhaObra {
+  border-color: #ffc107;
+  background: #fffbea;
+  color: #2b2b2b;
+  font-weight: 600;
+}
+
+.tabela tfoot th,
+.tabela tfoot td,
+.tabelaResumo tfoot th,
+.tabelaResumo tfoot td {
+  background: #f1f3f5;
+  font-weight: 800;
+}
+
+.resumoObras {
+  padding: 16px;
+}
+
+.resumoObras h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.tabelaResumo {
+  border: 1px solid #e9ecef;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.vazio {
+  color: #6c757d;
+  text-align: center !important;
+}
+
+.nota {
+  margin: 10px 0 0;
+  color: #6c757d;
+  font-size: 12px;
+}
+
+@media (max-width: 1023.98px) {
+  .conteudo {
+    grid-template-columns: 1fr;
+  }
+
+  .rolagem {
+    border-right: 0;
+    border-bottom: 1px solid #e9ecef;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .seletorPessoa {
+    grid-template-columns: 1fr;
+  }
+
+  .escolha {
+    min-width: 140px;
+  }
+
+  .tabela th,
+  .tabela td {
+    padding: 8px 10px;
+  }
+}

@@ -32,6 +32,11 @@ public interface AlocacaoObraRepository extends JpaRepository<AlocacaoObra, Long
                              @Param("inicio") LocalDate inicio,
                              @Param("fim") LocalDate fim,
                              @Param("id") Long id);
+    /** Alocações de pessoas ativas, com o funcionário já carregado (lista de quem pode ter presença lançada por pessoa). */
+    @Query("select a from AlocacaoObra a join fetch a.funcionario f where f.ativo = true")
+    List<AlocacaoObra> findAtivosComFuncionario();
+    @Query("select a from AlocacaoObra a join fetch a.funcionario f where f.ativo = true and a.obra.id in :obraIds")
+    List<AlocacaoObra> findAtivosComFuncionarioPorObras(@Param("obraIds") java.util.Collection<Long> obraIds);
     boolean existsByObraId(Long obraId);
     boolean existsByFuncionarioId(Long funcionarioId);
     @EntityGraph(attributePaths = {"funcionario", "obra"})

@@ -19,6 +19,8 @@ import { useHoje } from "../../Hooks/useHoje";
 import { useAuthz } from "../../Hooks/useAuthz";
 import { cargoLabel } from "../../Constants/cargos";
 import RegistroDiario from "./RegistroDiario";
+import PresencaPorPessoa from "./PresencaPorPessoa";
+import SeletorModoPresenca, { type ModoPresenca } from "./SeletorModoPresenca";
 import QuadroPresenca, { LegendaPresenca } from "./QuadroPresenca";
 import { useResumoPresenca } from "./useResumoPresenca";
 import {
@@ -42,7 +44,29 @@ type Filtro = Extract<StatusDia, "PRESENTE" | "AUSENTE" | "PENDENTE"> | null;
 
 const ehVisao = (valor: string | null): valor is Visao => VISOES.some((v) => v.valor === valor);
 
+/** Controle de presença: "Por obra" (equipe da obra, dia/semana/mês) ou "Por pessoa" (mês de um colaborador, como a planilha). */
 export default function GestaoPresenca() {
+  const [params, setParams] = useSearchParams();
+  const modo: ModoPresenca = params.get("modo") === "pessoa" ? "pessoa" : "obra";
+
+  // Cada modo tem seus próprios parâmetros na URL; a data é compartilhada para o mês escolhido não se perder.
+  function mudarModo(novo: ModoPresenca) {
+    setParams(
+      (atuais) => {
+        const novos = new URLSearchParams();
+        const data = atuais.get("data");
+        if (data) novos.set("data", data);
+        if (novo === "pessoa") novos.set("modo", "pessoa");
+        return novos;
+      },
+      { replace: true },
+    );
+  }
+
+  return modo === "pessoa" ? <PresencaPorPessoa modo={modo} onModo={mudarModo} /> : <PresencaPorObra modo={modo} onModo={mudarModo} />;
+}
+
+function PresencaPorObra({ modo, onModo }: { modo: ModoPresenca; onModo: (modo: ModoPresenca) => void }) {
   const [params, setParams] = useSearchParams();
   const [obras, setObras] = useState<Obra[]>([]);
   const [erroObras, setErroObras] = useState("");
@@ -185,12 +209,15 @@ export default function GestaoPresenca() {
 
   return (
     <section className={styles.pagina} aria-label="Gestão de presença">
-      <header className={styles.header}>
-        <h1>Presenças</h1>
-        <p>
-          Faça a chamada diária da equipe e acompanhe faltas e pendências por semana ou mês.
-          {somenteLeitura && " Você tem acesso somente para consulta."}
-        </p>
+      <header className={`${styles.header} ${styles.headerComModo}`}>
+        <div>
+          <h1>Presenças</h1>
+          <p>
+            Faça a chamada diária da equipe e acompanhe faltas e pendências por semana ou mês.
+            {somenteLeitura && " Você tem acesso somente para consulta."}
+          </p>
+        </div>
+        <SeletorModoPresenca modo={modo} onChange={onModo} />
       </header>
 
       <section className={styles.filtros} aria-label="Filtros">

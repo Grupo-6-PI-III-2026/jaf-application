@@ -11,6 +11,14 @@
   background: #2d2d2d;
 }
 
+.headerComModo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+}
+
 .eyebrow {
   color: #ffc107;
   font-size: 12px;
