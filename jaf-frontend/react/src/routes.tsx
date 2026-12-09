@@ -12,7 +12,7 @@ const Permissoes = lazy(() => import("./Pages/Permissoes/Permissoes"));
 import PrivateRoute from "./Components/PrivateRoute/PrivateRoute";
 const Profile = lazy(() => import("./Pages/Profile/Profile"));
 const AlocacaoFuncionario = lazy(() => import("./Pages/Alocacoes/AlocacaoFuncionario"));
-const Dashboard = lazy(() => import("./Pages/Dashboard/Dashboard"));
+const PainelObra = lazy(() => import("./Pages/PainelObra/PainelObra"));
 const GestaoPresenca = lazy(() => import("./Pages/ControlePresenca/GestaoPresenca"));
 
 // Sessão expirada ou alterada em outra aba: avisa e volta ao login sem recarregar a página.
@@ -78,7 +78,7 @@ export const AppRoutes = () => {
             path="/obras/detalhamento/:id/financeiro"
             element={
               <PrivateRoute adminOnly requiredPermission="VISUALIZAR_GASTOS">
-                <Dashboard />
+                <PainelObra />
               </PrivateRoute>
             }
           />

@@ -12,7 +12,7 @@ import {
   X,
   Trash2,
 } from "lucide-react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import styles from "./DetalhamentoObras.module.css";
 import ControlePresenca from "../ControlePresenca/ControlePresenca";
 import { obraService, type Obra, type PessoaDaObra } from "../../Service/Obras/obraService";
@@ -44,6 +44,8 @@ import { useDialogs } from "../../Components/Feedback/DialogContext";
 import { useCurrencyMask } from "../../Hooks/useCurrencyMask";
 import ImagemComPadrao from "../../Components/ImagemComPadrao/ImagemComPadrao";
 import { FOTO_MAX_BYTES, IMAGEM_OBRA_PADRAO, TIPOS_FOTO_ACEITOS } from "../../Constants/imagens";
+import { lerFiltroGastos, temFiltroGastos } from "../../Utils/filtrosGastosUrl";
+import { nomeCategoria } from "../PainelObra/calculosPainel";
 
 const ITENS_POR_PAGINA = 5;
 
@@ -124,6 +126,9 @@ const formatarValorInput = (valor: number) =>
   valor.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export default function DetalhamentoObras() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Filtros vindos da URL (clique no painel da obra) só valem ao abrir a tela.
+  const [filtroUrl] = useState(() => lerFiltroGastos(searchParams));
   const [paginaAtual, setPaginaAtual] = useState(1);
   const [controlePresencaAberto, setControlePresencaAberto] = useState(false);
   const [modalGastoAberto, setModalGastoAberto] = useState(false);
@@ -140,14 +145,19 @@ export default function DetalhamentoObras() {
   const [gastoEditando, setGastoEditando] = useState<Gasto | null>(null);
   const [excluindoGastoId, setExcluindoGastoId] = useState<number | null>(null);
   const [revisaoFinanceira, setRevisaoFinanceira] = useState(0);
-  const [filtroPessoa, setFiltroPessoa] = useState("");
+  const [filtroPessoa, setFiltroPessoa] = useState(filtroUrl.funcionario ? String(filtroUrl.funcionario) : "");
+  const [filtroCategoria, setFiltroCategoria] = useState(filtroUrl.categoria ?? "");
+  const [vindoDoPainel, setVindoDoPainel] = useState(() => temFiltroGastos(filtroUrl));
   const [filtroStatus, setFiltroStatus] = useState<StatusReembolso | "">("");
   const [carregandoGastos, setCarregandoGastos] = useState(false);
   const [erroGastos, setErroGastos] = useState("");
   const [buscaFinanceira, setBuscaFinanceira] = useState("");
   const [ordemFinanceira, setOrdemFinanceira] = useState<"data" | "valor" | "alfabetica">("data");
-  const [filtroMetodoPagamento, setFiltroMetodoPagamento] = useState("TODOS");
-  const [periodoFinanceiro, setPeriodoFinanceiro] = useState<PeriodoFiltroValue>(periodoFiltroInicial);
+  const [filtroMetodoPagamento, setFiltroMetodoPagamento] = useState(filtroUrl.metodo ?? "TODOS");
+  const [periodoFinanceiro, setPeriodoFinanceiro] = useState<PeriodoFiltroValue>(() =>
+    filtroUrl.de || filtroUrl.ate
+      ? { preset: "PERSONALIZADO", from: filtroUrl.de ?? "", to: filtroUrl.ate ?? "" }
+      : periodoFiltroInicial());
   const [notaFiscalArquivo, setNotaFiscalArquivo] = useState<File | null>(null);
   const [notaFiscalJobId, setNotaFiscalJobId] = useState<string | null>(null);
   const [processandoNotaFiscal, setProcessandoNotaFiscal] = useState(false);
@@ -186,7 +196,7 @@ export default function DetalhamentoObras() {
   const hoje = useHoje();
   const hojeAnterior = useRef(hoje);
   const navegar = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const { hash } = useLocation();
   const { can, isAdmin, podeRegistrarPagamento } = useAuthz();
   const { confirm } = useDialogs();
   const admin = isAdmin;
@@ -248,9 +258,17 @@ export default function DetalhamentoObras() {
   }, [id, podeVisualizarAlocacoes, setOrcamentoEditavel]);
 
   const obraId = obra?.id;
+  const ultimaObraId = useRef<number | undefined>(undefined);
   useEffect(() => {
-    setFiltroPessoa("");
-    setFiltroStatus("");
+    // Trocar de obra limpa os filtros da anterior; na primeira carga ficam os que vieram da URL.
+    if (obraId !== undefined) {
+      if (ultimaObraId.current !== undefined && ultimaObraId.current !== obraId) {
+        setFiltroPessoa("");
+        setFiltroStatus("");
+        setFiltroCategoria("");
+      }
+      ultimaObraId.current = obraId;
+    }
     setGastoReembolso(null);
     setPessoasObra([]);
     setTotalGastos(0);
@@ -307,6 +325,7 @@ export default function DetalhamentoObras() {
       funcionarioId: filtroPessoa ? Number(filtroPessoa) : undefined,
       statusReembolso: filtroStatus || undefined,
       metodoPagamento: filtroMetodoPagamento === "TODOS" ? undefined : filtroMetodoPagamento,
+      categoria: filtroCategoria || undefined,
       from: periodoDe ?? undefined,
       to: periodoAte ?? undefined,
       busca: buscaAplicada || undefined,
@@ -328,7 +347,7 @@ export default function DetalhamentoObras() {
       .finally(() => { if (!controle.signal.aborted) setCarregandoGastos(false); });
     return () => controle.abort();
   }, [obraId, podeVisualizarGastos, paginaAtual, ordemFinanceira, filtroPessoa, filtroStatus, filtroMetodoPagamento,
-    periodoDe, periodoAte, buscaAplicada, revisaoFinanceira]);
+    filtroCategoria, periodoDe, periodoAte, buscaAplicada, revisaoFinanceira]);
   useEffect(() => {
     carregarDados();
   }, [carregarDados, id]);
@@ -341,7 +360,37 @@ export default function DetalhamentoObras() {
 
   useEffect(() => {
     setPaginaAtual(1);
-  }, [buscaAplicada, ordemFinanceira, filtroMetodoPagamento, periodoFinanceiro, filtroPessoa, filtroStatus]);
+  }, [buscaAplicada, ordemFinanceira, filtroMetodoPagamento, periodoFinanceiro, filtroPessoa, filtroStatus, filtroCategoria]);
+
+  // Vindo do painel (#gastos): rola até a tabela. Os resumos acima dela terminam de carregar depois e a empurram
+  // para baixo, então a tela acompanha a tabela por até 2 s, ou até a pessoa rolar por conta própria.
+  const rolouParaGastos = useRef(false);
+  useEffect(() => {
+    if (rolouParaGastos.current || carregando || hash !== "#gastos") return;
+    const alvo = document.getElementById("gastos");
+    if (!alvo) return;
+    rolouParaGastos.current = true;
+    const rolar = () => alvo.scrollIntoView({ block: "start" });
+    rolar();
+    if (typeof ResizeObserver === "undefined" || !alvo.parentElement) return;
+    const observador = new ResizeObserver(rolar);
+    observador.observe(alvo.parentElement);
+    const eventos = ["wheel", "touchstart", "keydown", "mousedown"] as const;
+    const parar = () => {
+      observador.disconnect();
+      clearTimeout(limite);
+      eventos.forEach((evento) => window.removeEventListener(evento, parar));
+    };
+    const limite = setTimeout(parar, 2000);
+    eventos.forEach((evento) => window.addEventListener(evento, parar, { passive: true }));
+    return parar;
+  }, [carregando, hash]);
+
+  function limparFiltrosGastos() {
+    setFiltroPessoa(""); setFiltroStatus(""); setFiltroMetodoPagamento("TODOS"); setFiltroCategoria("");
+    setPeriodoFinanceiro(periodoFiltroInicial()); setBuscaFinanceira(""); setVindoDoPainel(false);
+    setSearchParams({}, { replace: true });
+  }
 
   // Calcular dias restantes
   const calcularDiasRestantes = () => {
@@ -1070,7 +1119,7 @@ export default function DetalhamentoObras() {
       {/* Seção financeiro */}
       {podeVisualizarGastos && <>
       <ResumoReembolsos key={obra.id} obraId={obra.id} revisao={revisaoFinanceira} />
-      <div className={styles.secaoFinanceiro}>
+      <div className={styles.secaoFinanceiro} id="gastos">
         <div className={styles.financeiroTopo}>
           <div className={styles.financeiroCabecalho}>
             <div>
@@ -1134,6 +1183,9 @@ export default function DetalhamentoObras() {
                 {FILTROS_PAGAMENTO.map((metodo) => (
                   <option key={metodo.value} value={metodo.value}>{metodo.label}</option>
                 ))}
+                {filtroMetodoPagamento !== "TODOS" && !FILTROS_PAGAMENTO.some((metodo) => metodo.value === filtroMetodoPagamento) && (
+                  <option value={filtroMetodoPagamento}>{metodoPagamentoLabel(filtroMetodoPagamento)}</option>
+                )}
               </select>
             </label>
             <label className={styles.campoFiltro}>
@@ -1155,6 +1207,20 @@ export default function DetalhamentoObras() {
               <PeriodoFiltro value={periodoFinanceiro} onChange={setPeriodoFinanceiro} segmentado />
             </div>
           </div>
+          {(vindoDoPainel || filtroCategoria) && (
+            <div className={styles.avisoFiltros}>
+              {vindoDoPainel && <span>Mostrando os gastos escolhidos no painel da obra.</span>}
+              {filtroCategoria && (
+                <span className={styles.chipFiltro}>
+                  Categoria: {nomeCategoria(filtroCategoria)}
+                  <button type="button" aria-label="Remover filtro de categoria" onClick={() => setFiltroCategoria("")}>
+                    <X size={14} />
+                  </button>
+                </span>
+              )}
+              <button type="button" className={styles.limparFiltros} onClick={limparFiltrosGastos}>Limpar filtros</button>
+            </div>
+          )}
         </div>
 
         {/* Tabela */}
@@ -1325,6 +1391,7 @@ export default function DetalhamentoObras() {
           })()}
           funcionarioId={filtroPessoa ? Number(filtroPessoa) : undefined}
           metodoPagamento={filtroMetodoPagamento === "TODOS" ? undefined : filtroMetodoPagamento}
+          categoria={filtroCategoria || undefined}
           statusReembolso={filtroStatus || undefined}
           onClose={() => setModalExportacaoAberto(false)}
         />

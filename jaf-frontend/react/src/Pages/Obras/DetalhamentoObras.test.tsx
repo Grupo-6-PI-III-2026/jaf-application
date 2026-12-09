@@ -154,6 +154,37 @@ describe("notinhas na obra", () => {
   });
 });
 
+describe("filtros vindos do painel da obra", () => {
+  const abrirComFiltros = (busca: string) => render(
+    <DialogProvider>
+      <MemoryRouter initialEntries={[`/obras/detalhamento/1?${busca}#gastos`]}>
+        <Routes><Route path="/obras/detalhamento/:id" element={<DetalhamentoObras />} /></Routes>
+      </MemoryRouter>
+    </DialogProvider>,
+  );
+
+  it("abre a tabela já filtrada pelo que foi clicado no painel", async () => {
+    abrirComFiltros("de=2026-05-01&ate=2026-05-31&metodo=REEMBOLSO&categoria=MATERIAL&funcionario=2");
+    expect(await screen.findByText("Mostrando os gastos escolhidos no painel da obra.")).toBeInTheDocument();
+    await waitFor(() => expect(gastoService.listarPaginado).toHaveBeenLastCalledWith(expect.objectContaining({
+      obraId: 1, from: "2026-05-01", to: "2026-05-31", metodoPagamento: "REEMBOLSO", categoria: "MATERIAL", funcionarioId: 2,
+    }), expect.anything()));
+    expect(screen.getByLabelText("Pagamento")).toHaveValue("REEMBOLSO");
+    expect(screen.getByText(/Categoria: Material/)).toBeInTheDocument();
+  });
+
+  it("tirar a categoria ou limpar os filtros volta a listar tudo", async () => {
+    abrirComFiltros("categoria=MATERIAL&metodo=PIX");
+    fireEvent.click(await screen.findByRole("button", { name: "Remover filtro de categoria" }));
+    await waitFor(() => expect(gastoService.listarPaginado).toHaveBeenLastCalledWith(
+      expect.objectContaining({ categoria: undefined, metodoPagamento: "PIX" }), expect.anything()));
+    fireEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
+    await waitFor(() => expect(gastoService.listarPaginado).toHaveBeenLastCalledWith(
+      expect.objectContaining({ metodoPagamento: undefined, from: undefined, to: undefined, funcionarioId: undefined }), expect.anything()));
+    expect(screen.queryByText("Mostrando os gastos escolhidos no painel da obra.")).not.toBeInTheDocument();
+  });
+});
+
 describe("notas fiscais dos gastos", () => {
   const nota = new File(["%PDF-1.7"], "nota.pdf", { type: "application/pdf" });
   const notaSalva = { id: 11, numero: "123", cnpjEmitente: null, valor: null, dataEmissao: null, nomeArquivo: "nota.pdf" };

@@ -452,6 +452,68 @@
   color: var(--cor-texto-secundario);
 }
 
+/* Âncora #gastos (link do painel da obra): deixa um respiro acima da seção ao rolar. */
+.secaoFinanceiro {
+  scroll-margin-top: 16px;
+}
+
+/* Filtros que vieram do painel da obra (a categoria não tem campo próprio na barra). */
+.avisoFiltros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid #f1d27a;
+  border-radius: 8px;
+  background: #fff9e6;
+  color: var(--cor-texto);
+  font-size: 13px;
+}
+
+.chipFiltro {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px 3px 10px;
+  border: 1px solid #ced4da;
+  border-radius: 999px;
+  background: var(--cor-superficie);
+  font-weight: 600;
+}
+
+.chipFiltro button {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--cor-texto-secundario);
+  cursor: pointer;
+}
+
+.chipFiltro button:hover {
+  color: var(--cor-texto);
+}
+
+.limparFiltros {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cor-texto);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.chipFiltro button:focus-visible,
+.limparFiltros:focus-visible {
+  outline: 2px solid #ffc107;
+  outline-offset: 2px;
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;
