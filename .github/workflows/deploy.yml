@@ -1,27 +1,70 @@
-name: Build e Push Docker
+name: Deploy
+
+# Roda depois que o CI passa em um push na main: publica as imagens no GHCR e troca as EC2 dos
+# Auto Scaling Groups (instance refresh). As novas instâncias baixam a tag "latest" no user_data.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+  workflow_dispatch:
+    inputs:
+      imagem_tag:
+        description: "Rollback: tag já publicada (ex.: sha-1a2b3c4). Vazio = build do commit atual da main."
+        required: false
+        default: ""
+      atualizar_instancias:
+        description: "Trocar as EC2 (instance refresh) depois de publicar as imagens"
+        type: boolean
+        default: true
+
+# Um deploy por vez; o seguinte espera o anterior terminar.
+concurrency:
+  group: deploy-producao
+  cancel-in-progress: false
+
 env:
   OWNER: grupo-6-pi-iii-2026
 
-on:
-  push:
-    branches:
-      - main
-      - US83---front-back-aws
-      - US103---Gerenciador-De-Recursos
-
-  workflow_dispatch:
-
 jobs:
-  build-and-push:
+  imagens:
+    name: Imagem ${{ matrix.imagem }}
+    # workflow_run com branches: [main] também casa com PR de fork cuja branch se chama main.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
-
     permissions:
       contents: read
-      packages: write  
-
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - imagem: jaf-frontend
+            contexto: ./jaf-frontend/react
+          - imagem: jaf-backend
+            contexto: ./jaf-backend
+          - imagem: jaf-ocr
+            contexto: ./POC-API
+    env:
+      IMAGEM: ghcr.io/grupo-6-pi-iii-2026/${{ matrix.imagem }}
+      COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+      TAG_ROLLBACK: ${{ inputs.imagem_tag }}
     steps:
-      - name: Checkout do repositório
+      - name: Checkout do commit testado pelo CI
+        if: env.TAG_ROLLBACK == ''
         uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+
+      - name: Tags da imagem
+        id: tags
+        run: echo "sha=sha-${COMMIT::7}" >> "$GITHUB_OUTPUT"
 
       - name: Login no ghcr.io
         uses: docker/login-action@v3
@@ -30,27 +73,85 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # ── Frontend ──────────────────────────────
-      - name: Build e Push — Frontend
-        uses: docker/build-push-action@v6
-        with:
-          context: ./jaf-frontend/react
-          push: true
-          tags: ghcr.io/${{ env.OWNER  }}/jaf-frontend:latest
+      - uses: docker/setup-buildx-action@v3
 
-      # ── Backend  ─────────────────────────────────
-      
-      - name: Build e Push — Backend
+      - name: Build e push
+        if: env.TAG_ROLLBACK == ''
         uses: docker/build-push-action@v6
         with:
-          context: ./jaf-backend
+          context: ${{ matrix.contexto }}
           push: true
-          tags: ghcr.io/${{ env.OWNER }}/jaf-backend:latest
+          tags: |
+            ${{ env.IMAGEM }}:latest
+            ${{ env.IMAGEM }}:${{ steps.tags.outputs.sha }}
+          labels: org.opencontainers.image.revision=${{ env.COMMIT }}
+          cache-from: type=gha,scope=${{ matrix.imagem }}
+          cache-to: type=gha,scope=${{ matrix.imagem }},mode=max
 
-      # ── Worker OCR ─────────────────────────────────
-      - name: Build e Push — OCR
-        uses: docker/build-push-action@v6
+      - name: Rollback — aponta latest para ${{ env.TAG_ROLLBACK }}
+        if: env.TAG_ROLLBACK != ''
+        run: |
+          if [[ ! "$TAG_ROLLBACK" =~ ^sha-[0-9a-f]{7,40}$ ]]; then
+            echo "::error::imagem_tag deve ter o formato sha-<commit> (ex.: sha-1a2b3c4)."
+            exit 1
+          fi
+          docker buildx imagetools create --tag "$IMAGEM:latest" "$IMAGEM:$TAG_ROLLBACK"
+
+  instancias:
+    name: Instance refresh (AWS)
+    needs: imagens
+    if: github.event_name == 'workflow_run' || inputs.atualizar_instancias
+    runs-on: ubuntu-latest
+    # Secrets e aprovação manual (opcional) podem ficar no environment "producao".
+    environment: producao
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      JAF_PROJECT_NAME: ${{ vars.JAF_PROJECT_NAME || 'jaf-application' }}
+      DEPLOY_MAX_HEALTHY_PERCENTAGE: ${{ vars.DEPLOY_MAX_HEALTHY_PERCENTAGE || '100' }}
+      DEPLOY_INSTANCE_WARMUP: ${{ vars.DEPLOY_INSTANCE_WARMUP || '300' }}
+    steps:
+      - name: Verifica credenciais da AWS
+        id: credenciais
+        env:
+          TEM_ROLE: ${{ vars.AWS_ROLE_ARN != '' }}
+          TEM_CHAVES: ${{ secrets.AWS_ACCESS_KEY_ID != '' && secrets.AWS_SECRET_ACCESS_KEY != '' }}
+        run: |
+          if [ "$TEM_ROLE" = "true" ]; then
+            echo "modo=role" >> "$GITHUB_OUTPUT"
+          elif [ "$TEM_CHAVES" = "true" ]; then
+            echo "modo=chaves" >> "$GITHUB_OUTPUT"
+          else
+            echo "modo=nenhum" >> "$GITHUB_OUTPUT"
+            echo "::warning::Sem AWS_ROLE_ARN nem AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY: imagens publicadas, mas as EC2 não foram trocadas."
+          fi
+
+      - name: Credenciais AWS (OIDC — conta pessoal)
+        if: steps.credenciais.outputs.modo == 'role'
+        uses: aws-actions/configure-aws-credentials@v4
         with:
-          context: ./POC-API
-          push: true
-          tags: ghcr.io/${{ env.OWNER }}/jaf-ocr:latest
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # No Learner Lab as chaves expiram com a sessão: atualize os três secrets ao reiniciar o lab.
+      - name: Credenciais AWS (chaves — Learner Lab ou usuário IAM)
+        if: steps.credenciais.outputs.modo == 'chaves'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Checkout
+        if: steps.credenciais.outputs.modo != 'nenhum'
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Troca as instâncias
+        if: steps.credenciais.outputs.modo != 'nenhum'
+        run: bash .github/scripts/instance-refresh.sh

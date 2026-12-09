@@ -194,6 +194,69 @@ arquivos por `/api/arquivos` com URL assinada; não precisa de AWS.
 
 ---
 
+## Deploy automático (GitHub Actions)
+
+Depois do primeiro `terraform apply`, as atualizações de código não precisam de Terraform:
+
+1. Um push (ou merge de PR) na `main` dispara o **CI** (`.github/workflows/ci.yml`).
+2. Se o CI passar, o **Deploy** (`.github/workflows/deploy.yml`) publica no GHCR as imagens
+   `jaf-frontend`, `jaf-backend` e `jaf-ocr` com as tags `latest` e `sha-<commit>`.
+3. Em seguida ele faz um *instance refresh* nos ASGs (`.github/scripts/instance-refresh.sh`): as EC2
+   são trocadas por novas, que baixam a `latest` no `user_data`. A ordem é backend e OCR, depois
+   o frontend. Se o backend falhar, o frontend não é trocado e o job fica vermelho.
+
+O resultado de cada ASG aparece no resumo da execução, na aba **Actions**.
+
+### Configuração (uma vez, em Settings > Secrets and variables > Actions)
+
+| Tipo | Nome | Quando usar |
+| :--- | :--- | :--- |
+| Secret | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | Learner Lab (os valores de **AWS Details**) |
+| Variable | `AWS_ROLE_ARN` | Conta pessoal com OIDC (sem chaves salvas no GitHub); tem prioridade sobre as chaves |
+| Variable | `AWS_REGION` | Opcional, padrão `us-east-1` |
+| Variable | `JAF_PROJECT_NAME` | Opcional, padrão `jaf-application`; precisa ser igual ao `project_name` do tfvars |
+| Variable | `DEPLOY_MAX_HEALTHY_PERCENTAGE` | Opcional, padrão `100`; veja abaixo |
+| Variable | `DEPLOY_INSTANCE_WARMUP` | Opcional, padrão `300` segundos |
+
+Os secrets e variables podem ficar no repositório ou no environment `producao` (criado
+automaticamente na primeira execução). Em **Settings > Environments > producao** dá para exigir
+aprovação manual antes de trocar as instâncias.
+
+Sem credenciais da AWS, o deploy só publica as imagens e avisa que as EC2 não foram trocadas.
+
+- **Learner Lab:** as credenciais expiram com a sessão do laboratório. Ao iniciar o lab de novo,
+  atualize os três secrets. Com o lab desligado, o job de instâncias falha (ASG não encontrado);
+  as imagens já ficam publicadas e as EC2 baixam a versão nova quando o lab subir.
+- **Conta pessoal (OIDC):** crie na IAM um *identity provider* `token.actions.githubusercontent.com`
+  (audience `sts.amazonaws.com`) e uma role que confie nele, restrita a
+  `repo:Grupo-6-PI-III-2026/jaf-application:environment:producao`. Permissões mínimas da role:
+  `autoscaling:DescribeAutoScalingGroups`, `autoscaling:DescribeInstanceRefreshes`,
+  `autoscaling:StartInstanceRefresh`, `autoscaling:CancelInstanceRefresh`, `ec2:RunInstances`,
+  `ec2:CreateTags`, `ec2:Describe*` e `iam:PassRole` nas roles das instâncias
+  (`jaf-application-instance-role` e `jaf-application-backend-role`). A AWS confere `RunInstances`
+  e `PassRole` de quem inicia o refresh.
+
+### Disponibilidade durante o deploy
+
+- `DEPLOY_MAX_HEALTHY_PERCENTAGE = 100` (padrão): a AWS derruba uma instância antes de subir a
+  nova, então cabe no limite de 6 EC2 do Learner Lab. Backend e OCR (2 instâncias) trocam uma por
+  vez sem sair do ar; o **frontend com 1 instância fica alguns minutos indisponível**.
+- `DEPLOY_MAX_HEALTHY_PERCENTAGE = 200`: sobe a nova antes de derrubar a antiga (sem queda), mas
+  precisa de cota para instâncias extras. Use só na conta pessoal.
+
+### Deploy manual e rollback
+
+Em **Actions > Deploy > Run workflow** (na `main`):
+
+- sem preencher nada: refaz o build do commit atual e troca as instâncias;
+- `imagem_tag = sha-1a2b3c4`: volta a `latest` para uma versão já publicada e troca as instâncias
+  (rollback sem rebuild);
+- desmarcando `atualizar_instancias`: só publica as imagens.
+
+O banco não volta junto: um rollback para uma versão anterior a uma migração do Flyway pode falhar.
+
+---
+
 ## Outputs apos o apply
 
 Para exibir novamente: `terraform output`
