@@ -18,6 +18,7 @@ export interface VersaoRestaurada {
   id: number;
   usuarioNome: string;
   criadoEm: string;
+  versao?: number;
 }
 
 export interface EntradaHistorico {
@@ -31,6 +32,10 @@ export interface EntradaHistorico {
   criadoEm: string;
   alteracoes: AlteracaoGasto[];
   restauradoDe?: VersaoRestaurada | null;
+  /** Versão que esta entrada criou (1 = gasto como foi lançado). */
+  versao?: number;
+  /** Até quando esta versão valeu; null = é a versão atual do gasto. */
+  vigenteAte?: string | null;
 }
 
 export interface ListaHistorico {
@@ -67,4 +72,26 @@ export const historicoGastoService = {
     const response = await api.get("/gastos/historico/usuarios", { params: { obraId } });
     return response.data;
   },
+
+  periodoEdicao: async (obraId: number): Promise<PeriodoEdicaoGastos> => {
+    const response = await api.get(`/obras/${obraId}/periodo-edicao-gastos`);
+    return response.data;
+  },
+
+  /** Só ADMIN. As duas datas nulas removem o limite. */
+  definirPeriodoEdicao: async (obraId: number, inicio: string | null, fim: string | null): Promise<PeriodoEdicaoGastos> => {
+    const response = await api.put(`/obras/${obraId}/periodo-edicao-gastos`, { inicio, fim });
+    return response.data;
+  },
 };
+
+/** Período (datas inclusivas) em que a equipe pode alterar e excluir gastos da obra; o ADMIN altera sempre. */
+export interface PeriodoEdicaoGastos {
+  inicio: string | null;
+  fim: string | null;
+  /** Hoje (pelo servidor) está dentro do período. */
+  aberto: boolean;
+  /** Há início ou fim configurado. */
+  definido: boolean;
+  hoje: string;
+}

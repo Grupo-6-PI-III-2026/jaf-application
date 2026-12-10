@@ -39,14 +39,19 @@ public class PainelObraService {
     private final PagamentoReembolsoRepository pagamentos;
     private final AcessoObraService acesso;
     private final Clock businessClock;
+    private final GastoHistoricoService historico;
+    private final PeriodoEdicaoGastoService periodoEdicao;
 
     public PainelObraService(GastoRepository gastos, ObraRepository obras, PagamentoReembolsoRepository pagamentos,
-                             AcessoObraService acesso, Clock businessClock) {
+                             AcessoObraService acesso, Clock businessClock, GastoHistoricoService historico,
+                             PeriodoEdicaoGastoService periodoEdicao) {
         this.gastos = gastos;
         this.obras = obras;
         this.pagamentos = pagamentos;
         this.acesso = acesso;
         this.businessClock = businessClock;
+        this.historico = historico;
+        this.periodoEdicao = periodoEdicao;
     }
 
     /**
@@ -94,7 +99,8 @@ public class PainelObraService {
                 : new PainelObraResponse.Orcamento(obra.getOrcamento(), mes == null ? gastos.somarPorObra(obraId) : gastos.somarAte(obraId, ate));
 
         return new PainelObraResponse(obra.getId(), obra.getTitulo(), mes == null ? null : mes.toString(), meses,
-                total, quantidade, porPagamento, porCategoria, porFuncionario, reembolsos, orcamento, totaisPorMes);
+                total, quantidade, porPagamento, porCategoria, porFuncionario, reembolsos, orcamento, totaisPorMes,
+                historico.resumoPainel(obraId, de, ate, periodoEdicao.situacao(obra)));
     }
 
     private YearMonth resolverMes(String periodo, List<String> meses, YearMonth atual) {

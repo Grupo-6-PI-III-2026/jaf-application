@@ -7,6 +7,7 @@ import { gastoService } from "../../Service/Gastos/gastoService";
 import { alocacaoService } from "../../Service/Alocacoes/alocacaoService";
 import { ocrService } from "../../Service/Gastos/ocrService";
 import { notaFiscalService } from "../../Service/NotasFiscais/notaFiscalService";
+import { historicoGastoService } from "../../Service/Gastos/historicoGastoService";
 import { validarSessao } from "../../test/authorization";
 import { toast } from "sonner";
 import { DialogProvider } from "../../Components/Feedback/DialogProvider";
@@ -16,6 +17,7 @@ vi.mock("../../Service/Gastos/gastoService", () => ({ gastoService: { listarPagi
 vi.mock("../../Service/Gastos/ocrService", () => ({ ocrService: { processarNotaFiscal: vi.fn() } }));
 vi.mock("../../Service/NotasFiscais/notaFiscalService", () => ({ notaFiscalService: { listar: vi.fn(), anexar: vi.fn(), anexarDoOcr: vi.fn(), obterUrl: vi.fn(), deletar: vi.fn() } }));
 vi.mock("../../Service/Alocacoes/alocacaoService", () => ({ alocacaoService: { listarPorObra: vi.fn() } }));
+vi.mock("../../Service/Gastos/historicoGastoService", () => ({ historicoGastoService: { listar: vi.fn(), editores: vi.fn(), restaurar: vi.fn(), periodoEdicao: vi.fn() } }));
 vi.mock("../../Components/Financeiro/FinanceiroObra", () => ({ default: () => <div>Financeiro restrito</div> }));
 vi.mock("../../Components/Financeiro/ResumoReembolsos", () => ({ default: () => <div>Resumo por pessoa</div> }));
 vi.mock("../../Components/Responsive/Responsive", () => ({ Responsive: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
@@ -41,6 +43,71 @@ beforeEach(() => {
   vi.mocked(gastoService.criar).mockResolvedValue(gasto);
   vi.mocked(gastoService.atualizar).mockResolvedValue(gasto);
   vi.mocked(notaFiscalService.listar).mockResolvedValue([]);
+  vi.mocked(historicoGastoService.periodoEdicao).mockResolvedValue(semLimite);
+  vi.mocked(historicoGastoService.listar).mockResolvedValue({ itens: [], truncado: false });
+  vi.mocked(historicoGastoService.editores).mockResolvedValue([]);
+});
+const semLimite = { inicio: null, fim: null, aberto: true, definido: false, hoje: "2026-12-09" };
+const abrirEm = (url: string) => render(
+  <DialogProvider>
+    <MemoryRouter initialEntries={[url]}>
+      <Routes><Route path="/obras/detalhamento/:id" element={<DetalhamentoObras />} /></Routes>
+    </MemoryRouter>
+  </DialogProvider>,
+);
+describe("versionamento na tabela de gastos", () => {
+  const editado = { ...gasto, id: 5, descricao: "Cimento corrigido", edicoes: { versaoAtual: 3, quantidade: 2, ultimaEm: "2026-12-09T14:30:00", ultimaPor: "Ana Souza" } };
+
+  it("marca só os gastos editados e o selo abre o histórico daquele gasto", async () => {
+    vi.mocked(gastoService.listarPaginado).mockResolvedValue(pagina([gasto, editado]));
+    abrir();
+    const selos = await screen.findAllByRole("button", { name: /Editado 2 vezes, versão 3\. Última edição por Ana Souza em 09\/12\/2026 às 14:30/ });
+    expect(selos.length).toBeGreaterThan(0);
+    expect(selos[0]).toHaveTextContent("Editado 2×");
+    // O gasto nunca editado não ganha selo (2 = tabela + cartão do celular, ambos renderizados no teste).
+    expect(screen.getAllByRole("button", { name: /^Editado/ })).toHaveLength(selos.length);
+    fireEvent.click(selos[0]);
+    expect(await screen.findByRole("dialog", { name: "Histórico de edições" })).toBeInTheDocument();
+    await waitFor(() => expect(historicoGastoService.listar).toHaveBeenCalledWith(expect.objectContaining({ obraId: 1, gastoId: 5 })));
+  });
+
+  it("filtra só os editados, inclusive vindo do painel pela URL", async () => {
+    abrir(); await screen.findByText("Gastos");
+    fireEvent.change(screen.getByLabelText("Edições"), { target: { value: "editados" } });
+    await waitFor(() => expect(gastoService.listarPaginado).toHaveBeenLastCalledWith(expect.objectContaining({ editados: true }), expect.anything()));
+    expect(screen.getByText("Só gastos editados")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remover filtro de gastos editados" }));
+    await waitFor(() => expect(gastoService.listarPaginado).toHaveBeenLastCalledWith(expect.objectContaining({ editados: undefined }), expect.anything()));
+  });
+
+  it("abre já filtrado com editados=1 na URL", async () => {
+    abrirEm("/obras/detalhamento/1?editados=1&de=2026-05-01&ate=2026-05-31");
+    await waitFor(() => expect(gastoService.listarPaginado).toHaveBeenCalledWith(
+      expect.objectContaining({ editados: true, from: "2026-05-01", to: "2026-05-31" }), expect.anything()));
+    expect(screen.getByLabelText("Edições")).toHaveValue("editados");
+  });
+
+  it("período fechado: avisa e esconde editar/excluir da equipe", async () => {
+    validarSessao("ENGENHEIRO", ["EDITAR_GASTO", "DELETAR_GASTO", "VISUALIZAR_GASTOS"]);
+    vi.mocked(historicoGastoService.periodoEdicao).mockResolvedValue({ inicio: "2026-12-01", fim: "2026-12-05", aberto: false, definido: true, hoje: "2026-12-09" });
+    abrir();
+    expect(await screen.findByText(/Edição de gastos fechada \(período: de 01\/12\/2026 a 05\/12\/2026\)\. Só o administrador/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Editar gasto" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Excluir gasto" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Histórico de edições do gasto" }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Alterar período" })).not.toBeInTheDocument();
+  });
+
+  it("período aberto só informa; sem limite não mostra nada", async () => {
+    vi.mocked(historicoGastoService.periodoEdicao).mockResolvedValue({ inicio: "2026-12-01", fim: "2026-12-10", aberto: true, definido: true, hoje: "2026-12-09" });
+    const { unmount } = abrir();
+    expect(await screen.findByText("Edição de gastos liberada de 01/12/2026 a 10/12/2026.")).toBeInTheDocument();
+    expect((await screen.findAllByRole("button", { name: "Editar gasto" })).length).toBeGreaterThan(0);
+    unmount();
+    vi.mocked(historicoGastoService.periodoEdicao).mockResolvedValue(semLimite);
+    abrir(); await screen.findAllByText("Nota fiscal paga");
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
 });
 describe("notinhas na obra", () => {
   it("mantém donos históricos no filtro pessoa mesmo sem alocação e sem resultados filtrados", async () => {

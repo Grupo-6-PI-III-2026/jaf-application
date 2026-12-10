@@ -5,8 +5,24 @@ import PainelObra from "./PainelObra";
 import { painelService, type PainelObra as DadosPainel } from "../../Service/Obras/painelService";
 import { DialogProvider } from "../../Components/Feedback/DialogProvider";
 import { validarSessao } from "../../test/authorization";
+import { historicoGastoService } from "../../Service/Gastos/historicoGastoService";
 
 vi.mock("../../Service/Obras/painelService", () => ({ painelService: { buscar: vi.fn() } }));
+vi.mock("../../Service/Gastos/historicoGastoService", () => ({
+  historicoGastoService: { listar: vi.fn(), editores: vi.fn(), restaurar: vi.fn(), periodoEdicao: vi.fn(), definirPeriodoEdicao: vi.fn() },
+}));
+
+const semLimite = { inicio: null, fim: null, aberto: true, definido: false, hoje: "2026-05-20" };
+const comEdicoes = (): DadosPainel => ({
+  ...maio,
+  edicoes: {
+    gastosEditados: 2,
+    quantidade: 3,
+    diferencaValor: -150,
+    periodoEdicao: semLimite,
+    recentes: [{ id: 9, gastoId: 4, gastoDescricao: "Cimento", tipo: "EDICAO", usuarioNome: "Ana", criadoEm: "2026-05-20T10:15:00", campos: ["Valor", "Data"], versao: 3 }],
+  },
+});
 
 const maio: DadosPainel = {
   obraId: 1,
@@ -102,5 +118,64 @@ describe("painel da obra", () => {
     fireEvent.click(screen.getByRole("button", { name: "Abrir o mês mais recente" }));
     expect(await screen.findByRole("heading", { name: "Casa da Ana" })).toBeInTheDocument();
     expect(painelService.buscar).toHaveBeenLastCalledWith(1, undefined, expect.anything());
+  });
+});
+
+describe("edições nos gastos", () => {
+  beforeEach(() => {
+    vi.mocked(painelService.buscar).mockResolvedValue(comEdicoes());
+    vi.mocked(historicoGastoService.listar).mockResolvedValue({ itens: [], truncado: false });
+    vi.mocked(historicoGastoService.editores).mockResolvedValue([]);
+  });
+
+  it("resume as edições do mês e leva para a tabela só com os editados", async () => {
+    abrir();
+    const card = await screen.findByRole("article", { name: "Edições nos gastos" });
+    expect(within(card).getByText("2 gastos editados")).toBeInTheDocument();
+    expect(within(card).getByText(/3 edições de maio de 2026\. As edições reduziram o total em R\$\s*150,00\./)).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: /Cimento: versão 3, Valor, Data, por Ana em 20\/05\/2026 às 10:15/ })).toBeInTheDocument();
+    expect(within(card).getByText(/Sem limite/)).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: /Ver gastos editados/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+    expect(await screen.findByText("Tabela ?de=2026-05-01&ate=2026-05-31&editados=1#gastos")).toBeInTheDocument();
+  });
+
+  it("sem edições, só informa e não oferece a lista", async () => {
+    vi.mocked(painelService.buscar).mockResolvedValue({ ...maio, edicoes: { gastosEditados: 0, quantidade: 0, diferencaValor: 0, recentes: [], periodoEdicao: semLimite } });
+    abrir();
+    const card = await screen.findByRole("article", { name: "Edições nos gastos" });
+    expect(within(card).getByText("Nenhum gasto de maio de 2026 foi editado depois de lançado.")).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: /Ver gastos editados/ })).not.toBeInTheDocument();
+  });
+
+  it("abre o histórico do gasto clicando numa edição recente", async () => {
+    abrir();
+    fireEvent.click(await screen.findByRole("button", { name: /Cimento: versão 3/ }));
+    expect(await screen.findByRole("dialog", { name: "Histórico de edições" })).toBeInTheDocument();
+    await waitFor(() => expect(historicoGastoService.listar).toHaveBeenCalledWith(expect.objectContaining({ obraId: 1, gastoId: 4 })));
+    // Na dashboard o histórico é só consulta: restaurar fica na tabela de gastos.
+    expect(screen.queryByRole("button", { name: /Restaurar/ })).not.toBeInTheDocument();
+  });
+
+  it("define, valida e remove o período de edição", async () => {
+    vi.mocked(historicoGastoService.definirPeriodoEdicao)
+      .mockResolvedValueOnce({ inicio: "2026-05-01", fim: "2026-05-10", aberto: false, definido: true, hoje: "2026-05-20" })
+      .mockResolvedValueOnce(semLimite);
+    abrir();
+    const card = await screen.findByRole("article", { name: "Edições nos gastos" });
+    fireEvent.click(within(card).getByRole("button", { name: "Definir período" }));
+    fireEvent.change(within(card).getByLabelText("Início"), { target: { value: "2026-05-11" } });
+    fireEvent.change(within(card).getByLabelText("Término"), { target: { value: "2026-05-10" } });
+    expect(within(card).getByRole("alert")).toHaveTextContent("O início não pode ser depois do término.");
+    expect(within(card).getByRole("button", { name: "Salvar período" })).toBeDisabled();
+    fireEvent.change(within(card).getByLabelText("Início"), { target: { value: "2026-05-01" } });
+    fireEvent.click(within(card).getByRole("button", { name: "Salvar período" }));
+    await waitFor(() => expect(historicoGastoService.definirPeriodoEdicao).toHaveBeenCalledWith(1, "2026-05-01", "2026-05-10"));
+    expect(await within(card).findByText("de 01/05/2026 a 10/05/2026")).toBeInTheDocument();
+    expect(within(card).getByText(/Hoje está fechado/)).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "Alterar período" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Remover limite" }));
+    await waitFor(() => expect(historicoGastoService.definirPeriodoEdicao).toHaveBeenLastCalledWith(1, null, null));
+    expect(await within(card).findByText(/Sem limite/)).toBeInTheDocument();
   });
 });

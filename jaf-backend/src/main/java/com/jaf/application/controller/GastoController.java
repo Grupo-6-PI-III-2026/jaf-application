@@ -68,11 +68,13 @@ public class GastoController {
             @RequestParam(required = false) com.jaf.application.enums.StatusReembolso statusReembolso,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-            @RequestParam(required = false) String busca) {
+            @RequestParam(required = false) String busca,
+            @RequestParam(defaultValue = "false") boolean editados) {
         Page<Gasto> pagina = gastoService.listarPaginadoFiltrado(
-                obraId, funcionarioId, categoria, metodoPagamento, statusReembolso, from, to, busca, page, size, sortBy, sortDir);
+                obraId, funcionarioId, categoria, metodoPagamento, statusReembolso, from, to, busca, editados, page, size, sortBy, sortDir);
         var totais = gastoService.totaisPagos(pagina.getContent());
-        Page<GastoResponse> resposta = pagina.map(gasto -> GastoResponse.de(gasto, isAdmin(authentication), totais));
+        var edicoes = historicoService.resumoEdicoes(pagina.getContent().stream().map(Gasto::getId).toList());
+        Page<GastoResponse> resposta = pagina.map(gasto -> GastoResponse.de(gasto, isAdmin(authentication), totais, edicoes));
         return ResponseEntity.ok(PageResponse.de(resposta));
     }
 
@@ -121,13 +123,15 @@ public class GastoController {
     }
 
     private GastoResponse resposta(Gasto gasto, Authentication authentication) {
-        return GastoResponse.de(gasto, isAdmin(authentication), gastoService.totaisPagos(List.of(gasto)));
+        return GastoResponse.de(gasto, isAdmin(authentication), gastoService.totaisPagos(List.of(gasto)),
+                historicoService.resumoEdicoes(List.of(gasto.getId())));
     }
 
     private List<GastoResponse> respostas(List<Gasto> gastos, Authentication authentication) {
         var totais = gastoService.totaisPagos(gastos);
+        var edicoes = historicoService.resumoEdicoes(gastos.stream().map(Gasto::getId).toList());
         boolean admin = isAdmin(authentication);
-        return gastos.stream().map(gasto -> GastoResponse.de(gasto, admin, totais)).toList();
+        return gastos.stream().map(gasto -> GastoResponse.de(gasto, admin, totais, edicoes)).toList();
     }
 
     private boolean isAdmin(Authentication authentication) {

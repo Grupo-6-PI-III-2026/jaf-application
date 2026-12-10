@@ -8,6 +8,8 @@ export interface FiltroGastosUrl {
   metodo?: string;
   categoria?: string;
   funcionario?: number;
+  /** Só os gastos que já foram editados. */
+  editados?: boolean;
 }
 
 const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -21,6 +23,7 @@ export function urlGastosFiltrados(obraId: number, filtro: FiltroGastosUrl): str
   if (filtro.metodo) params.set("metodo", filtro.metodo);
   if (filtro.categoria) params.set("categoria", filtro.categoria);
   if (filtro.funcionario) params.set("funcionario", String(filtro.funcionario));
+  if (filtro.editados) params.set("editados", "1");
   const busca = params.toString();
   return `/obras/detalhamento/${obraId}${busca ? `?${busca}` : ""}#gastos`;
 }
@@ -38,6 +41,7 @@ export function lerFiltroGastos(params: URLSearchParams): FiltroGastosUrl {
   if (metodo && METODO.test(metodo)) filtro.metodo = metodo;
   if (categoria && categoria.length <= 80) filtro.categoria = categoria;
   if (Number.isInteger(funcionario) && funcionario > 0) filtro.funcionario = funcionario;
+  if (params.get("editados") === "1") filtro.editados = true;
   return filtro;
 }
 

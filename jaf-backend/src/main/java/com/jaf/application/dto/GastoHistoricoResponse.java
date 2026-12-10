@@ -15,13 +15,17 @@ public record GastoHistoricoResponse(
         LocalDateTime criadoEm,
         List<Alteracao> alteracoes,
         /** Só nas restaurações: de qual versão o gasto foi restaurado. */
-        VersaoRestaurada restauradoDe) {
+        VersaoRestaurada restauradoDe,
+        /** Número da versão que esta entrada criou: 1 é o gasto como foi lançado. */
+        int versao,
+        /** Até quando esta versão valeu (a próxima entrada); {@code null} = é a versão atual do gasto. */
+        LocalDateTime vigenteAte) {
 
     /** {@code campo} é uma chave estável (valor, dtGasto...); {@code rotulo} já vem em português. */
     public record Alteracao(String campo, String rotulo, String antes, String depois, Long antesId, Long depoisId) {
     }
 
-    public record VersaoRestaurada(Long id, String usuarioNome, LocalDateTime criadoEm) {
+    public record VersaoRestaurada(Long id, String usuarioNome, LocalDateTime criadoEm, int versao) {
     }
 
     /** Lista limitada: {@code truncado} indica que existem entradas mais antigas que não vieram. */

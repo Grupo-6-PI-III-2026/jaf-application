@@ -173,6 +173,95 @@ class FinanceiroApiTest {
         mvc.perform(post("/gastos/{id}/restaurar/{e}", gasto.getId(), 999999).with(usuario(admin, "EDITAR_GASTO")).with(csrf()))
                 .andExpect(status().isNotFound());
     }
+    private String corpoGasto(String descricao, String valor) {
+        return "{\"descricao\":\"" + descricao + "\",\"categoria\":\"Teste\",\"metodoPagamento\":\"REEMBOLSO\",\"etapa\":\"ETAPA 1\",\"valor\":" + valor
+                + ",\"dtGasto\":\"" + LocalDate.now() + "\",\"funcionarioId\":" + engenheiro.getId() + ",\"obraId\":" + obra.getId() + "}";
+    }
+    @Test void versoesNumeradasComVigenciaEResumoDeEdicoesNaTabela() throws Exception {
+        var criacao = new GastoHistorico(); criacao.setGasto(gasto); criacao.setTipo(GastoHistorico.CRIACAO);
+        criacao.setUsuarioId(engenheiro.getId()); criacao.setUsuarioNome("ENGENHEIRO"); historicos.saveAndFlush(criacao);
+        var intocado = new Gasto(); intocado.setObra(obra); intocado.setFuncionario(engenheiro); intocado.setMetodoPagamento("PIX");
+        intocado.setValor(new BigDecimal("10.00")); intocado.setDtGasto(LocalDate.now()); gastos.saveAndFlush(intocado);
+        mvc.perform(put("/gastos/{id}", gasto.getId()).with(usuario(admin, "EDITAR_GASTO")).with(csrf()).contentType("application/json")
+                .content(corpoGasto("Cimento", "150"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.edicoes.versaoAtual").value(2)).andExpect(jsonPath("$.edicoes.quantidade").value(1));
+        mvc.perform(put("/gastos/{id}", gasto.getId()).with(usuario(engenheiro, "EDITAR_GASTO")).with(csrf()).contentType("application/json")
+                .content(corpoGasto("Cimento CP-II", "150"))).andExpect(status().isOk());
+
+        var consulta = usuario(admin, "VISUALIZAR_GASTOS");
+        mvc.perform(get("/gastos/historico").param("obraId", obra.getId().toString()).with(consulta))
+                .andExpect(jsonPath("$.itens[0].versao").value(3)).andExpect(jsonPath("$.itens[0].vigenteAte").doesNotExist())
+                .andExpect(jsonPath("$.itens[1].versao").value(2)).andExpect(jsonPath("$.itens[1].vigenteAte").isNotEmpty())
+                .andExpect(jsonPath("$.itens[2].versao").value(1)).andExpect(jsonPath("$.itens[2].tipo").value("CRIACAO"));
+        // Filtrar por usuário não muda a numeração: a versão continua sendo a do gasto.
+        mvc.perform(get("/gastos/historico").param("obraId", obra.getId().toString()).param("usuarioId", admin.getId().toString()).with(consulta))
+                .andExpect(jsonPath("$.itens.length()").value(1)).andExpect(jsonPath("$.itens[0].versao").value(2));
+
+        mvc.perform(get("/gastos/paginado").param("obraId", obra.getId().toString()).with(consulta))
+                .andExpect(jsonPath("$.content.length()").value(2))
+                .andExpect(jsonPath("$.content[?(@.id == " + gasto.getId() + ")].edicoes.versaoAtual").value(3))
+                .andExpect(jsonPath("$.content[?(@.id == " + gasto.getId() + ")].edicoes.quantidade").value(2))
+                .andExpect(jsonPath("$.content[?(@.id == " + gasto.getId() + ")].edicoes.ultimaPor").value("ENGENHEIRO"))
+                .andExpect(jsonPath("$.content[?(@.id == " + intocado.getId() + ")].edicoes").isEmpty());
+        mvc.perform(get("/gastos/paginado").param("obraId", obra.getId().toString()).param("editados", "true").with(consulta))
+                .andExpect(jsonPath("$.totalElements").value(1)).andExpect(jsonPath("$.content[0].id").value(gasto.getId()));
+    }
+    @Test void periodoDeEdicaoBloqueiaEquipeForaDoPrazoMasNaoOAdmin() throws Exception {
+        String url = "/obras/{id}/periodo-edicao-gastos";
+        String encerrado = "{\"inicio\":\"" + LocalDate.now().minusDays(10) + "\",\"fim\":\"" + LocalDate.now().minusDays(1) + "\"}";
+        // Só o admin define; datas invertidas são recusadas.
+        mvc.perform(put(url, obra.getId()).with(usuario(engenheiro, "VISUALIZAR_GASTOS")).with(csrf()).contentType("application/json").content(encerrado))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(url, obra.getId()).with(usuario(admin, "VISUALIZAR_GASTOS")).with(csrf()).contentType("application/json")
+                .content("{\"inicio\":\"" + LocalDate.now() + "\",\"fim\":\"" + LocalDate.now().minusDays(1) + "\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(url, obra.getId()).with(usuario(admin, "VISUALIZAR_GASTOS")).with(csrf()).contentType("application/json").content(encerrado))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.aberto").value(false)).andExpect(jsonPath("$.definido").value(true));
+        mvc.perform(get(url, obra.getId()).with(usuario(engenheiro, "VISUALIZAR_GASTOS")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.aberto").value(false))
+                .andExpect(jsonPath("$.fim").value(LocalDate.now().minusDays(1).toString()));
+
+        // Fora do período: a equipe não edita nem exclui; o admin edita e fica no histórico.
+        mvc.perform(put("/gastos/{id}", gasto.getId()).with(usuario(engenheiro, "EDITAR_GASTO")).with(csrf()).contentType("application/json")
+                .content(corpoGasto("Areia", "120"))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("terminou em")));
+        mvc.perform(delete("/gastos/{id}", gasto.getId()).with(usuario(engenheiro, "DELETAR_GASTO")).with(csrf()))
+                .andExpect(status().isConflict());
+        mvc.perform(put("/gastos/{id}", gasto.getId()).with(usuario(admin, "EDITAR_GASTO")).with(csrf()).contentType("application/json")
+                .content(corpoGasto("Areia", "120"))).andExpect(status().isOk());
+        // Lançar gasto novo não depende do período.
+        mvc.perform(post("/gastos").with(usuario(engenheiro, "CRIAR_GASTO")).with(csrf()).contentType("application/json")
+                .content(corpoGasto("Brita", "40"))).andExpect(status().isCreated());
+
+        // Período ainda não aberto.
+        mvc.perform(put(url, obra.getId()).with(usuario(admin, "VISUALIZAR_GASTOS")).with(csrf()).contentType("application/json")
+                .content("{\"inicio\":\"" + LocalDate.now().plusDays(2) + "\",\"fim\":null}")).andExpect(jsonPath("$.aberto").value(false));
+        mvc.perform(put("/gastos/{id}", gasto.getId()).with(usuario(engenheiro, "EDITAR_GASTO")).with(csrf()).contentType("application/json")
+                .content(corpoGasto("Areia fina", "120"))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("só abre em")));
+
+        // Sem limite de novo: a equipe volta a editar.
+        mvc.perform(put(url, obra.getId()).with(usuario(admin, "VISUALIZAR_GASTOS")).with(csrf()).contentType("application/json")
+                .content("{\"inicio\":null,\"fim\":null}")).andExpect(jsonPath("$.aberto").value(true)).andExpect(jsonPath("$.definido").value(false));
+        mvc.perform(put("/gastos/{id}", gasto.getId()).with(usuario(engenheiro, "EDITAR_GASTO")).with(csrf()).contentType("application/json")
+                .content(corpoGasto("Areia fina", "120"))).andExpect(status().isOk());
+    }
+    @Test void painelResumeAsEdicoesDoMes() throws Exception {
+        mvc.perform(put("/gastos/{id}", gasto.getId()).with(usuario(admin, "EDITAR_GASTO")).with(csrf()).contentType("application/json")
+                .content(corpoGasto("Cimento", "150"))).andExpect(status().isOk());
+        mvc.perform(put("/gastos/{id}", gasto.getId()).with(usuario(engenheiro, "EDITAR_GASTO")).with(csrf()).contentType("application/json")
+                .content(corpoGasto("Cimento", "130"))).andExpect(status().isOk());
+        mvc.perform(get("/obras/{id}/painel", obra.getId()).with(usuario(admin, "VISUALIZAR_GASTOS")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.edicoes.gastosEditados").value(1))
+                .andExpect(jsonPath("$.edicoes.quantidade").value(2))
+                .andExpect(jsonPath("$.edicoes.diferencaValor").value(30))
+                .andExpect(jsonPath("$.edicoes.recentes[0].usuarioNome").value("ENGENHEIRO"))
+                .andExpect(jsonPath("$.edicoes.recentes[0].campos[0]").value("Valor"))
+                .andExpect(jsonPath("$.edicoes.recentes[0].versao").value(3))
+                .andExpect(jsonPath("$.edicoes.periodoEdicao.definido").value(false))
+                .andExpect(jsonPath("$.edicoes.periodoEdicao.aberto").value(true));
+    }
     @Test void datasDecimaisEStatusInvalidosRetornam400() throws Exception {
         mvc.perform(get("/presencas/obra/{id}/data/2026-02-30", obra.getId()).with(usuario(admin, "VISUALIZAR_PRESENCAS")))
                 .andExpect(status().isBadRequest());

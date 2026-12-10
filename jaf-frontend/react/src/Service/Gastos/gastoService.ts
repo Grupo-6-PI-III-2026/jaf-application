@@ -24,10 +24,21 @@ export interface Gasto {
   statusReembolso?: StatusReembolso | null;
   totalPago?: number | null;
   saldoPendente?: number | null;
+  /** Ausente quando o gasto nunca foi editado depois de lançado. */
+  edicoes?: EdicoesGasto | null;
   obra: {
     id: number;
     titulo: string;
   };
+}
+
+/** Versão do gasto para o usuário (1 = como foi lançado), nº de edições e a última delas. */
+export interface EdicoesGasto {
+  versaoAtual: number;
+  quantidade: number;
+  /** LocalDateTime sem fuso. */
+  ultimaEm: string;
+  ultimaPor: string;
 }
 
 export interface GastoCriarDto {
@@ -61,6 +72,8 @@ export interface GastoPaginadoParams extends GastoFiltro {
   from?: string;
   to?: string;
   busca?: string;
+  /** Só gastos editados (ou restaurados) depois de lançados. */
+  editados?: boolean;
 }
 
 export const gastoService = {

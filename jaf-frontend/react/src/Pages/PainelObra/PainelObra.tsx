@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowRight, ChevronLeft, ChevronRight, Download } from "lucide-react";
 import styles from "./PainelObra.module.css";
 import {
@@ -18,6 +18,7 @@ import {
 } from "./calculosPainel";
 import { painelService, type PainelObra as DadosPainel } from "../../Service/Obras/painelService";
 import ExportarGastosModal from "../../Components/ExportarGastos/ExportarGastosModal";
+import EdicoesPainel from "./EdicoesPainel";
 import { useAuthz } from "../../Hooks/useAuthz";
 import { useDialogs } from "../../Components/Feedback/DialogContext";
 import { erroApi } from "../../Utils/financeiro";
@@ -151,6 +152,13 @@ export default function PainelObra() {
   const carregando = resposta.consulta !== consulta;
   const dados = resposta.dados;
   const erro = carregando ? "" : resposta.erro;
+
+  // Vindo do aviso da tabela ("Alterar período"): rola até o card de edições quando ele aparecer.
+  const { hash } = useLocation();
+  const temEdicoes = !!dados?.edicoes;
+  useEffect(() => {
+    if (hash === "#edicoes" && temEdicoes) document.getElementById("edicoes")?.scrollIntoView({ block: "start" });
+  }, [hash, temEdicoes]);
 
   // O período fica na URL: voltar da tabela de gastos reabre o mesmo mês.
   const escolherPeriodo = (periodo: string) => setSearchParams({ periodo }, { replace: true });
@@ -348,6 +356,16 @@ export default function PainelObra() {
                 />
               </article>
             </div>
+
+            {dados.edicoes && (
+              <EdicoesPainel
+                key={`${dados.obraId}|${periodo ?? "obra"}`}
+                obraId={dados.obraId}
+                edicoes={dados.edicoes}
+                noPeriodo={periodo ? `de ${nomeMes(periodo)}` : "da obra"}
+                onVerEditados={() => abrirGastos({ ...datas, editados: true }, `os gastos editados ${noPeriodo}`)}
+              />
+            )}
 
             <article className={styles.card}>
               <h2 className={styles.titulo}>Gasto por mês</h2>

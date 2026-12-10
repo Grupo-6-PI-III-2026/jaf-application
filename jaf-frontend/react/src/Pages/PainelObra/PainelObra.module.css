@@ -518,3 +518,182 @@ button.barraLinha:hover {
     display: none;
   }
 }
+
+/* ---------- Edições nos gastos ---------- */
+.cardTopo {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+}
+
+.blocoEdicoes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.numeroMedio {
+  font-size: 22px;
+}
+
+.rotulo svg {
+  vertical-align: -2px;
+}
+
+.linkAcao {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cor-texto);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.periodoEdicao {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--cor-borda);
+}
+
+.formPeriodo {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.formPeriodo label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.formPeriodo input {
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid #ced4da;
+  border-radius: 8px;
+  background: var(--cor-superficie);
+  font: inherit;
+  font-weight: 400;
+}
+
+.notaPequena,
+.erroForm,
+.acoesForm {
+  grid-column: 1 / -1;
+}
+
+.notaPequena {
+  color: var(--cor-texto-secundario);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.erroForm {
+  color: var(--cor-perigo);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.acoesForm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.botaoPrimario {
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid #c69500;
+  border-radius: 8px;
+  background: var(--cor-destaque);
+  color: var(--cor-texto);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.botaoPrimario:disabled,
+.botaoSecundario:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.listaEdicoes {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.linhaEdicao {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--cor-borda);
+  background: none;
+  color: var(--cor-texto);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.linhaEdicao:hover {
+  background: var(--cor-superficie-suave);
+}
+
+.edicaoTitulo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.edicaoVersao {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid #ced4da;
+  border-radius: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.edicaoDetalhe {
+  color: var(--cor-texto-secundario);
+  font-size: 13px;
+}
+
+.linkAcao:focus-visible,
+.linhaEdicao:focus-visible,
+.botaoPrimario:focus-visible,
+.formPeriodo input:focus-visible {
+  outline: 2px solid var(--cor-destaque);
+  outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+  .formPeriodo {
+    grid-template-columns: 1fr;
+  }
+}

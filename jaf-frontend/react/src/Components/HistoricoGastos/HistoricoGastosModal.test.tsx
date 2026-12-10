@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import HistoricoGastosModal from "./HistoricoGastosModal";
 import { historicoGastoService, type EntradaHistorico } from "../../Service/Gastos/historicoGastoService";
-import { agruparPorGasto, formatarQuando, formatarValorCampo, semAcento } from "./historicoUtils";
+import { agruparPorGasto, descreverPeriodo, formatarQuando, formatarValorCampo, semAcento } from "./historicoUtils";
 
 vi.mock("../../Service/Gastos/historicoGastoService", () => ({ historicoGastoService: { listar: vi.fn(), editores: vi.fn() } }));
 
@@ -54,7 +54,7 @@ describe("histórico de edições dos gastos", () => {
     vi.mocked(historicoGastoService.listar).mockResolvedValue({ itens: [], truncado: true });
     render(<HistoricoGastosModal obraId={5} gasto={{ id: 8, descricao: "Cimento" }} onClose={vi.fn()} />);
     expect(await screen.findByText("Ainda não há alterações registradas.")).toBeInTheDocument();
-    expect(screen.getByText("Gasto: Cimento")).toBeInTheDocument();
+    expect(screen.getByText(/Gasto: Cimento/)).toBeInTheDocument();
     expect(historicoGastoService.listar).toHaveBeenCalledWith(expect.objectContaining({ gastoId: 8 }));
     expect(screen.getByText(/500 alterações mais recentes/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("De"), { target: { value: "2026-12-10" } });
@@ -110,9 +110,72 @@ describe("restaurar versão", () => {
     expect(await screen.findByText("Restaurado")).toBeInTheDocument();
     expect(screen.getByText("Voltou à versão de 07/12/2026 às 08:00 (Bruno Lima)")).toBeInTheDocument();
   });
+
+  it("com o número da versão, a restauração diz para qual voltou", async () => {
+    vi.mocked(historicoGastoService.listar).mockResolvedValue({
+      truncado: false,
+      itens: [entrada({ id: 9, gastoId: 8, tipo: "RESTAURACAO", versao: 4, vigenteAte: null,
+        restauradoDe: { id: 1, usuarioNome: "Bruno Lima", criadoEm: "2026-12-07T08:00:00", versao: 1 } })],
+    });
+    render(<HistoricoGastosModal obraId={5} onClose={vi.fn()} />);
+    expect(await screen.findByText("Voltou à versão 1, de 07/12/2026 às 08:00 (Bruno Lima)")).toBeInTheDocument();
+  });
+});
+
+describe("versões", () => {
+  const versionadas: EntradaHistorico[] = [
+    entrada({ id: 3, gastoId: 8, versao: 3, vigenteAte: null, alteracoes: [{ campo: "valor", rotulo: "Valor", antes: "100.00", depois: "150.00" }] }),
+    entrada({ id: 2, gastoId: 8, versao: 2, criadoEm: "2026-12-08T09:05:00", vigenteAte: "2026-12-09T14:30:00", alteracoes: [{ campo: "descricao", rotulo: "Descrição", antes: "Cim", depois: "Cimento" }] }),
+    entrada({ id: 1, gastoId: 8, versao: 1, tipo: "CRIACAO", criadoEm: "2026-12-07T08:00:00", vigenteAte: "2026-12-08T09:05:00" }),
+  ];
+
+  it("numera as versões, mostra a vigência e marca a atual", async () => {
+    vi.mocked(historicoGastoService.listar).mockResolvedValue({ itens: versionadas, truncado: false });
+    render(<HistoricoGastosModal obraId={5} onClose={vi.fn()} onRestaurar={vi.fn()} />);
+    const cimento = await screen.findByRole("article", { name: "Histórico de Cimento" });
+    expect(within(cimento).getByText("Versão 3")).toBeInTheDocument();
+    expect(within(cimento).getByText("Versão atual")).toBeInTheDocument();
+    expect(within(cimento).getByText("Valeu de 08/12/2026 às 09:05 até 09/12/2026 às 14:30")).toBeInTheDocument();
+    expect(within(cimento).getByText(/Gasto lançado/)).toBeInTheDocument();
+    expect(within(cimento).getAllByRole("button", { name: /Restaurar versão/ }).map((b) => b.textContent))
+      .toEqual(["Voltar para a versão 2", "Voltar para a versão 1"]);
+  });
+
+  it("com filtro, a versão atual continua sem botão de restaurar (vem do servidor, não da ordem)", async () => {
+    vi.mocked(historicoGastoService.listar).mockResolvedValue({ itens: versionadas.slice(1), truncado: false });
+    render(<HistoricoGastosModal obraId={5} onClose={vi.fn()} onRestaurar={vi.fn()} />);
+    await screen.findByRole("article", { name: "Histórico de Cimento" });
+    fireEvent.change(screen.getByLabelText("De"), { target: { value: "2026-12-01" } });
+    // A primeira da lista filtrada (v2) já não vale: pode ser restaurada.
+    expect(await screen.findByRole("button", { name: "Restaurar versão 2, de 08/12/2026 às 09:05" })).toBeInTheDocument();
+    vi.mocked(historicoGastoService.listar).mockResolvedValue({ itens: versionadas.slice(0, 1), truncado: false });
+    fireEvent.change(screen.getByLabelText("De"), { target: { value: "2026-12-09" } });
+    await waitFor(() => expect(screen.getByText("Versão atual")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /Restaurar/ })).not.toBeInTheDocument();
+  });
+
+  it("fecha com Esc e devolve o foco para quem abriu", async () => {
+    const fechar = vi.fn();
+    const gatilho = document.createElement("button");
+    document.body.appendChild(gatilho);
+    gatilho.focus();
+    const { unmount } = render(<HistoricoGastosModal obraId={5} onClose={fechar} />);
+    expect(screen.getByRole("dialog")).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(fechar).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(gatilho).toHaveFocus();
+    gatilho.remove();
+  });
 });
 
 describe("utilitários do histórico", () => {
+  it("descreve o período de edição", () => {
+    expect(descreverPeriodo({ inicio: "2026-12-01", fim: "2026-12-10" })).toBe("de 01/12/2026 a 10/12/2026");
+    expect(descreverPeriodo({ inicio: "2026-12-01", fim: null })).toBe("a partir de 01/12/2026");
+    expect(descreverPeriodo({ inicio: null, fim: "2026-12-10" })).toBe("até 10/12/2026");
+    expect(descreverPeriodo({ inicio: null, fim: null })).toBe("sem limite de datas");
+  });
   it("formata data/hora sem converter fuso e valores dos campos", () => {
     expect(formatarQuando("2026-12-09T00:05:00")).toBe("09/12/2026 às 00:05");
     expect(formatarValorCampo("valor", "")).toBe("—");

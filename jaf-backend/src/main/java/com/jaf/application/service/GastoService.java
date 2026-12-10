@@ -46,6 +46,7 @@ public class GastoService {
     private final NotaFiscalRepository notas;
     private final ArquivoService arquivos;
     private final GastoHistoricoService historico;
+    private final PeriodoEdicaoGastoService periodoEdicao;
 
     @org.springframework.beans.factory.annotation.Value("${app.gasto.restringir-autor:false}")
     private boolean restringirAutor;
@@ -58,7 +59,8 @@ public class GastoService {
                         PagamentoReembolsoRepository pagamentos,
                         NotaFiscalRepository notas,
                         ArquivoService arquivos,
-                        GastoHistoricoService historico) {
+                        GastoHistoricoService historico,
+                        PeriodoEdicaoGastoService periodoEdicao) {
         this.gastoRepository = gastoRepository;
         this.funcionarioRepository = funcionarioRepository;
         this.obraRepository = obraRepository;
@@ -68,6 +70,7 @@ public class GastoService {
         this.notas = notas;
         this.arquivos = arquivos;
         this.historico = historico;
+        this.periodoEdicao = periodoEdicao;
     }
 
     @Transactional
@@ -217,6 +220,10 @@ public class GastoService {
                 .orElseThrow(() -> new NotFoundException("Gasto nao encontrado."));
         acesso.exigirObra(existente.getObra().getId());
         acesso.exigirObra(dto.getObraId());
+        periodoEdicao.exigirEdicaoLiberada(existente.getObra());
+        if (!existente.getObra().getId().equals(dto.getObraId())) {
+            obraRepository.findById(dto.getObraId()).ifPresent(periodoEdicao::exigirEdicaoLiberada);
+        }
         if (dto.getVersao() != null && !dto.getVersao().equals(existente.getVersao())) {
             throw new StaleVersion();
         }
@@ -268,6 +275,7 @@ public class GastoService {
         Gasto gasto = gastoRepository.buscarParaAtualizar(id)
                 .orElseThrow(() -> new NotFoundException("Gasto nao encontrado."));
         acesso.exigirObra(gasto.getObra().getId());
+        periodoEdicao.exigirEdicaoLiberada(gasto.getObra());
         if (pagamentos.existsByGastoId(id))
             throw new Conflict("Gasto possui pagamentos; histórico não pode ser excluído.");
         String antes = resumo(gasto);
@@ -328,12 +336,13 @@ public class GastoService {
     public Page<Gasto> listarPaginadoFiltrado(Long obraId, Long funcionarioId, String categoria, String metodo,
             StatusReembolso status, java.time.LocalDate from, java.time.LocalDate to,
             int page, int size, String sortBy, String sortDir) {
-        return listarPaginadoFiltrado(obraId, funcionarioId, categoria, metodo, status, from, to, null,
+        return listarPaginadoFiltrado(obraId, funcionarioId, categoria, metodo, status, from, to, null, false,
                 page, size, sortBy, sortDir);
     }
 
+    /** {@code editados}: só gastos que já foram editados ou restaurados depois de lançados. */
     public Page<Gasto> listarPaginadoFiltrado(Long obraId, Long funcionarioId, String categoria, String metodo,
-            StatusReembolso status, java.time.LocalDate from, java.time.LocalDate to, String busca,
+            StatusReembolso status, java.time.LocalDate from, java.time.LocalDate to, String busca, boolean editados,
             int page, int size, String sortBy, String sortDir) {
         validarPeriodo(from, to);
         if (page < 0 || size < 1 || size > 200 || !Set.of("id", "dtGasto", "valor", "descricao", "categoria", "metodoPagamento", "etapa").contains(sortBy)
@@ -343,6 +352,7 @@ public class GastoService {
         if (busca != null && !busca.isBlank()) {
             especificacao = especificacao.and(GastoFiltro.busca(busca));
         }
+        if (editados) especificacao = especificacao.and(GastoFiltro.editados());
         // O desempate por id mantém a ordem estável entre páginas quando o campo de ordenação se repete.
         Sort ordem = Sort.by(Sort.Direction.fromString(sortDir), sortBy);
         if (!"id".equals(sortBy)) ordem = ordem.and(Sort.by(Sort.Direction.DESC, "id"));

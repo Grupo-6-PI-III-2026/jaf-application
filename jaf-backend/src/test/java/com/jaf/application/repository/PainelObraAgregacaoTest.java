@@ -9,7 +9,9 @@ import com.jaf.application.model.Gasto;
 import com.jaf.application.model.Obra;
 import com.jaf.application.model.PagamentoReembolso;
 import com.jaf.application.service.AcessoObraService;
+import com.jaf.application.service.GastoHistoricoService;
 import com.jaf.application.service.PainelObraService;
+import com.jaf.application.service.PeriodoEdicaoGastoService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,7 +34,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Confere, com o banco, os totais do painel de fechamento da obra. "Hoje" é 15/06/2026. */
 @DataJpaTest(properties = {"spring.flyway.enabled=false", "spring.jpa.hibernate.ddl-auto=create-drop"}, showSql = false)
-@Import({PainelObraService.class, AcessoObraService.class, PainelObraAgregacaoTest.Relogio.class})
+@Import({PainelObraService.class, AcessoObraService.class, GastoHistoricoService.class, PeriodoEdicaoGastoService.class,
+        PainelObraAgregacaoTest.Relogio.class})
 class PainelObraAgregacaoTest {
     @TestConfiguration
     static class Relogio {

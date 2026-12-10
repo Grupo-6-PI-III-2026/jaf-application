@@ -21,6 +21,10 @@
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.2);
 }
 
+.modal:focus {
+  outline: none;
+}
+
 .cabecalho,
 .filtros {
   flex-shrink: 0;
@@ -171,7 +175,7 @@
 }
 
 .grupoTitulo small {
-  color: #6c757d;
+  color: #495057;
   font-weight: 400;
 }
 
@@ -229,6 +233,36 @@
 .etiquetaRestauracao {
   background: #e7f0ff;
   color: #1d4ed8;
+}
+
+.versao {
+  padding: 2px 8px;
+  border: 1px solid #ced4da;
+  border-radius: 6px;
+  background: #fff;
+  color: #2b2b2b;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.entradaAtual {
+  box-shadow: inset 3px 0 0 #ffc107;
+}
+
+.vigencia {
+  margin: 0;
+  color: #5c636a;
+  font-size: 12px;
+}
+
+.etiquetaAtual {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #2b2b2b;
+  color: #fff;
+  font-weight: 700;
 }
 
 .origem {

@@ -54,6 +54,20 @@ public class Obra {
     @Column(name = "foto_chave")
     private String fotoChave;
 
+    /** Período (inclusivo) em que a equipe pode alterar gastos da obra; nulo = sem limite. */
+    @JsonIgnore
+    @Column(name = "edicao_gastos_inicio")
+    private LocalDate edicaoGastosInicio;
+
+    @JsonIgnore
+    @Column(name = "edicao_gastos_fim")
+    private LocalDate edicaoGastosFim;
+
+    public LocalDate getEdicaoGastosInicio() { return edicaoGastosInicio; }
+    public void setEdicaoGastosInicio(LocalDate edicaoGastosInicio) { this.edicaoGastosInicio = edicaoGastosInicio; }
+    public LocalDate getEdicaoGastosFim() { return edicaoGastosFim; }
+    public void setEdicaoGastosFim(LocalDate edicaoGastosFim) { this.edicaoGastosFim = edicaoGastosFim; }
+
     public String getFotoChave() {
         return fotoChave;
     }

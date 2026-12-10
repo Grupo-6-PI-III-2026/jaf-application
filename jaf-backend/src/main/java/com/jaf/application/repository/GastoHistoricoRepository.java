@@ -7,7 +7,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 
 public interface GastoHistoricoRepository extends JpaRepository<GastoHistorico, Long> {
@@ -45,4 +47,31 @@ public interface GastoHistoricoRepository extends JpaRepository<GastoHistorico, 
         Long getId();
         String getNome();
     }
+
+    /** Todas as entradas dos gastos, sem as alterações (leve): base para numerar as versões e resumir as edições. */
+    @Query("""
+            select h.id as id, h.gasto.id as gastoId, h.tipo as tipo, h.usuarioNome as usuarioNome, h.criadoEm as criadoEm
+            from GastoHistorico h where h.gasto.id in :gastoIds
+            order by h.gasto.id, h.id
+            """)
+    List<Linha> linhas(@Param("gastoIds") Collection<Long> gastoIds);
+
+    interface Linha {
+        Long getId();
+        Long getGastoId();
+        String getTipo();
+        String getUsuarioNome();
+        LocalDateTime getCriadoEm();
+    }
+
+    /** Edições (não a criação) dos gastos da obra com data no período, da mais recente para a mais antiga. */
+    @EntityGraph(attributePaths = {"gasto"})
+    @Query("""
+            select h from GastoHistorico h join h.gasto g
+            where g.obra.id = :obraId and g.dtGasto >= :de and g.dtGasto <= :ate
+              and h.tipo <> 'CRIACAO'
+            order by h.criadoEm desc, h.id desc
+            """)
+    List<GastoHistorico> edicoesDoPeriodo(@Param("obraId") Long obraId, @Param("de") LocalDate de,
+                                          @Param("ate") LocalDate ate, Pageable pagina);
 }

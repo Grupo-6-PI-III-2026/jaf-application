@@ -5,6 +5,9 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jaf.application.dto.GastoHistoricoResponse;
 import com.jaf.application.dto.GastoHistoricoResponse.Alteracao;
+import com.jaf.application.dto.GastoResponse;
+import com.jaf.application.dto.PainelObraResponse;
+import com.jaf.application.dto.PeriodoEdicaoGastoResponse;
 import com.jaf.application.exceptions.BadRequest;
 import com.jaf.application.exceptions.NotFoundException;
 import com.jaf.application.model.Funcionario;
@@ -20,6 +23,8 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +35,9 @@ import java.util.Objects;
 public class GastoHistoricoService {
     /** Teto de entradas por consulta: o modal agrupa por gasto e filtra por data/usuário para chegar nas mais antigas. */
     static final int LIMITE = 500;
+    /** Teto de edições lidas para o resumo do painel (um mês de uma obra fica muito abaixo disso). */
+    static final int LIMITE_PAINEL = 5000;
+    static final int RECENTES_PAINEL = 5;
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final TypeReference<List<Alteracao>> LISTA_ALTERACOES = new TypeReference<>() {
@@ -171,8 +179,88 @@ public class GastoHistoricoService {
         Map<Long, GastoHistorico> origens = new java.util.HashMap<>();
         historico.findAllById(recortadas.stream().map(GastoHistorico::getRestauradoDe).filter(Objects::nonNull).distinct().toList())
                 .forEach(origem -> origens.put(origem.getId(), origem));
-        List<GastoHistoricoResponse> itens = recortadas.stream().map(e -> resposta(e, origens.get(e.getRestauradoDe()))).toList();
+        // A numeração considera todas as entradas do gasto, não só as que passaram nos filtros.
+        Map<Long, Versao> versoes = versoes(recortadas.stream().map(e -> e.getGasto().getId()).distinct().toList());
+        List<GastoHistoricoResponse> itens = recortadas.stream()
+                .map(e -> resposta(e, origens.get(e.getRestauradoDe()), versoes)).toList();
         return new GastoHistoricoResponse.Lista(itens, truncado);
+    }
+
+    /** Número e vigência de uma versão: vale da entrada que a criou até a próxima ({@code null} = atual). */
+    record Versao(int numero, LocalDateTime vigenteAte) {}
+
+    /**
+     * Numera as entradas de cada gasto em ordem: a criação é a versão 1. Gastos lançados antes do histórico existir
+     * não têm a criação gravada; a primeira edição deles já é a versão 2.
+     */
+    private Map<Long, Versao> versoes(Collection<Long> gastoIds) {
+        Map<Long, Versao> versoes = new HashMap<>();
+        linhasPorGasto(gastoIds).forEach((gastoId, linhas) -> {
+            int primeira = GastoHistorico.CRIACAO.equals(linhas.get(0).getTipo()) ? 1 : 2;
+            for (int i = 0; i < linhas.size(); i++) {
+                LocalDateTime ate = i + 1 < linhas.size() ? linhas.get(i + 1).getCriadoEm() : null;
+                versoes.put(linhas.get(i).getId(), new Versao(primeira + i, ate));
+            }
+        });
+        return versoes;
+    }
+
+    /** Resumo das edições de cada gasto (para a tabela); gastos nunca editados ficam fora do mapa. */
+    @Transactional(readOnly = true)
+    public Map<Long, GastoResponse.Edicoes> resumoEdicoes(Collection<Long> gastoIds) {
+        Map<Long, GastoResponse.Edicoes> resumo = new HashMap<>();
+        linhasPorGasto(gastoIds).forEach((gastoId, linhas) -> {
+            List<GastoHistoricoRepository.Linha> edicoes = linhas.stream()
+                    .filter(l -> !GastoHistorico.CRIACAO.equals(l.getTipo())).toList();
+            if (edicoes.isEmpty()) return;
+            int primeira = GastoHistorico.CRIACAO.equals(linhas.get(0).getTipo()) ? 1 : 2;
+            var ultima = edicoes.get(edicoes.size() - 1);
+            resumo.put(gastoId, new GastoResponse.Edicoes(primeira + linhas.size() - 1, edicoes.size(),
+                    ultima.getCriadoEm(), ultima.getUsuarioNome()));
+        });
+        return resumo;
+    }
+
+    private Map<Long, List<GastoHistoricoRepository.Linha>> linhasPorGasto(Collection<Long> gastoIds) {
+        if (gastoIds.isEmpty()) return Map.of();
+        Map<Long, List<GastoHistoricoRepository.Linha>> porGasto = new LinkedHashMap<>();
+        for (var linha : historico.linhas(gastoIds)) {
+            porGasto.computeIfAbsent(linha.getGastoId(), id -> new ArrayList<>()).add(linha);
+        }
+        return porGasto;
+    }
+
+    /**
+     * Edições dos gastos com data no período, para o painel da obra: quantos gastos mudaram, quantas edições,
+     * quanto o total mudou por causa delas e as mais recentes.
+     */
+    @Transactional(readOnly = true)
+    public PainelObraResponse.Edicoes resumoPainel(Long obraId, LocalDate de, LocalDate ate, PeriodoEdicaoGastoResponse periodo) {
+        List<GastoHistorico> edicoes = historico.edicoesDoPeriodo(obraId, de, ate, PageRequest.of(0, LIMITE_PAINEL));
+        BigDecimal diferenca = BigDecimal.ZERO;
+        for (GastoHistorico edicao : edicoes) {
+            for (Alteracao alteracao : deJson(edicao.getAlteracoes())) {
+                if ("valor".equals(alteracao.campo())) diferenca = diferenca.add(numero(alteracao.depois()).subtract(numero(alteracao.antes())));
+            }
+        }
+        List<GastoHistorico> recentes = edicoes.stream().limit(RECENTES_PAINEL).toList();
+        Map<Long, Versao> versoes = versoes(recentes.stream().map(e -> e.getGasto().getId()).distinct().toList());
+        List<PainelObraResponse.EdicaoRecente> itens = recentes.stream()
+                .map(e -> new PainelObraResponse.EdicaoRecente(e.getId(), e.getGasto().getId(), e.getGasto().getDescricao(),
+                        e.getTipo(), e.getUsuarioNome(), e.getCriadoEm(),
+                        deJson(e.getAlteracoes()).stream().map(Alteracao::rotulo).toList(),
+                        versoes.containsKey(e.getId()) ? versoes.get(e.getId()).numero() : 0))
+                .toList();
+        long gastos = edicoes.stream().map(e -> e.getGasto().getId()).distinct().count();
+        return new PainelObraResponse.Edicoes(gastos, edicoes.size(), diferenca, itens, periodo);
+    }
+
+    private static BigDecimal numero(String valor) {
+        try {
+            return valor == null || valor.isBlank() ? BigDecimal.ZERO : new BigDecimal(valor);
+        } catch (NumberFormatException e) {
+            return BigDecimal.ZERO;
+        }
     }
 
     @Transactional(readOnly = true)
@@ -183,12 +271,15 @@ public class GastoHistoricoService {
                 .toList();
     }
 
-    private GastoHistoricoResponse resposta(GastoHistorico entrada, GastoHistorico origem) {
+    private GastoHistoricoResponse resposta(GastoHistorico entrada, GastoHistorico origem, Map<Long, Versao> versoes) {
         Gasto gasto = entrada.getGasto();
         var restaurada = origem == null ? null
-                : new GastoHistoricoResponse.VersaoRestaurada(origem.getId(), origem.getUsuarioNome(), origem.getCriadoEm());
+                : new GastoHistoricoResponse.VersaoRestaurada(origem.getId(), origem.getUsuarioNome(), origem.getCriadoEm(),
+                        versoes.containsKey(origem.getId()) ? versoes.get(origem.getId()).numero() : 0);
+        Versao versao = versoes.getOrDefault(entrada.getId(), new Versao(0, null));
         return new GastoHistoricoResponse(entrada.getId(), gasto.getId(), gasto.getDescricao(), entrada.getTipo(),
-                entrada.getUsuarioId(), entrada.getUsuarioNome(), entrada.getCriadoEm(), deJson(entrada.getAlteracoes()), restaurada);
+                entrada.getUsuarioId(), entrada.getUsuarioNome(), entrada.getCriadoEm(), deJson(entrada.getAlteracoes()), restaurada,
+                versao.numero(), versao.vigenteAte());
     }
 
     private static String texto(String valor) {

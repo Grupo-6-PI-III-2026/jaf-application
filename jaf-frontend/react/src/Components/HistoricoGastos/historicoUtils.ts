@@ -1,6 +1,6 @@
 import { formatarDataIso } from "../../Utils/data";
 import { moeda } from "../../Utils/financeiro";
-import type { EntradaHistorico } from "../../Service/Gastos/historicoGastoService";
+import type { EntradaHistorico, PeriodoEdicaoGastos } from "../../Service/Gastos/historicoGastoService";
 
 /** "2026-12-09T14:30:00" -> "09/12/2026 às 14:30", sem Date: o horário é o do servidor, sem conversão de fuso. */
 export function formatarQuando(criadoEm: string): string {
@@ -39,3 +39,24 @@ export function agruparPorGasto(itens: EntradaHistorico[]): GrupoHistorico[] {
 }
 
 export const semAcento = (texto: string) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** A entrada é a versão vigente do gasto? Sem a informação do servidor, cai na ordem: a primeira (sem filtro) é a atual. */
+export function ehVersaoAtual(entrada: EntradaHistorico, indice: number, filtrando: boolean): boolean {
+  if (entrada.vigenteAte !== undefined) return entrada.vigenteAte === null;
+  return indice === 0 && !filtrando;
+}
+
+/** "valeu de 07/12/2026 às 08:00 até 09/12/2026 às 14:30", ou null para a versão atual. */
+export function textoVigencia(entrada: EntradaHistorico): string | null {
+  if (!entrada.vigenteAte) return null;
+  return `Valeu de ${formatarQuando(entrada.criadoEm)} até ${formatarQuando(entrada.vigenteAte)}`;
+}
+
+/** Período de edição em uma frase: "de 01/12/2026 a 10/12/2026", "a partir de ...", "até ..." ou "sem limite". */
+export function descreverPeriodo(periodo: Pick<PeriodoEdicaoGastos, "inicio" | "fim">): string {
+  const { inicio, fim } = periodo;
+  if (inicio && fim) return `de ${formatarDataIso(inicio)} a ${formatarDataIso(fim)}`;
+  if (inicio) return `a partir de ${formatarDataIso(inicio)}`;
+  if (fim) return `até ${formatarDataIso(fim)}`;
+  return "sem limite de datas";
+}

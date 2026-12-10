@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, History, RotateCcw, Search, X } from "lucide-react";
 import styles from "./HistoricoGastosModal.module.css";
 import {
@@ -8,7 +8,7 @@ import {
   type ListaHistorico,
 } from "../../Service/Gastos/historicoGastoService";
 import { erroApi } from "../../Utils/financeiro";
-import { agruparPorGasto, formatarQuando, formatarValorCampo, semAcento } from "./historicoUtils";
+import { agruparPorGasto, ehVersaoAtual, formatarQuando, formatarValorCampo, semAcento, textoVigencia } from "./historicoUtils";
 
 interface HistoricoGastosModalProps {
   obraId: number;
@@ -40,6 +40,22 @@ export default function HistoricoGastosModal({ obraId, gasto, onClose, onRestaur
   const carregando = !periodoInvalido && resultado?.chave !== chave;
   const lista = resultado?.lista ?? null;
   const erro = !periodoInvalido && resultado?.chave === chave ? resultado.erro : "";
+  const dialogo = useRef<HTMLElement>(null);
+  // O pai costuma passar onClose inline (nova função a cada render): o ref evita refazer o efeito e roubar o foco.
+  const fechar = useRef(onClose);
+  useEffect(() => { fechar.current = onClose; }, [onClose]);
+
+  // Ao abrir, o foco entra no modal; ao fechar, volta para o botão que o abriu. Esc fecha.
+  useEffect(() => {
+    const anterior = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialogo.current?.focus();
+    const aoTeclar = (evento: KeyboardEvent) => { if (evento.key === "Escape") fechar.current(); };
+    document.addEventListener("keydown", aoTeclar);
+    return () => {
+      document.removeEventListener("keydown", aoTeclar);
+      anterior?.focus();
+    };
+  }, []);
 
   useEffect(() => {
     let ativo = true;
@@ -93,11 +109,14 @@ export default function HistoricoGastosModal({ obraId, gasto, onClose, onRestaur
     <div className={styles.fundo} role="presentation" onMouseDown={(evento) => {
       if (evento.target === evento.currentTarget) onClose();
     }}>
-      <section className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="titulo-historico-gastos">
+      <section ref={dialogo} tabIndex={-1} className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="titulo-historico-gastos">
         <header className={styles.cabecalho}>
           <div>
             <h2 id="titulo-historico-gastos">Histórico de edições</h2>
-            <p>{gasto ? `Gasto: ${gasto.descricao}` : "Todas as alterações feitas nos gastos desta obra."}</p>
+            <p>
+              {gasto ? `Gasto: ${gasto.descricao}` : "Todas as alterações feitas nos gastos desta obra."}
+              {" "}Cada edição gera uma nova versão; nada é apagado.
+            </p>
           </div>
           <button type="button" className={styles.fechar} onClick={onClose} aria-label="Fechar histórico">
             <X size={20} aria-hidden="true" />
@@ -152,19 +171,32 @@ export default function HistoricoGastosModal({ obraId, gasto, onClose, onRestaur
                 <small>{grupo.entradas.length} {grupo.entradas.length === 1 ? "registro" : "registros"}</small>
               </h3>
               <ol className={styles.linhaTempo}>
-                {grupo.entradas.map((entrada, indice) => (
-                  <li key={entrada.id} className={styles.entrada}>
+                {grupo.entradas.map((entrada, indice) => {
+                  const atual = ehVersaoAtual(entrada, indice, filtrando);
+                  const vigencia = textoVigencia(entrada);
+                  const quando = formatarQuando(entrada.criadoEm);
+                  const rotuloRestaurar = entrada.versao ? `Restaurar versão ${entrada.versao}, de ${quando}` : `Restaurar versão de ${quando}`;
+                  return (
+                  <li key={entrada.id} className={`${styles.entrada} ${atual ? styles.entradaAtual : ""}`}>
                     <div className={styles.entradaTopo}>
+                      {!!entrada.versao && <span className={styles.versao}>Versão {entrada.versao}</span>}
                       <span className={entrada.tipo === "CRIACAO" ? styles.etiquetaCriacao : entrada.tipo === "RESTAURACAO" ? styles.etiquetaRestauracao : styles.etiquetaEdicao}>
                         {ROTULO_TIPO[entrada.tipo]}
                       </span>
                       <strong>{entrada.usuarioNome}</strong>
                       <time dateTime={entrada.criadoEm}>{formatarQuando(entrada.criadoEm)}</time>
                     </div>
+                    {atual
+                      ? <p className={styles.vigencia}><span className={styles.etiquetaAtual}>Versão atual</span></p>
+                      : vigencia && <p className={styles.vigencia}>{vigencia}</p>}
                     {entrada.restauradoDe && (
                       <p className={styles.origem}>
-                        Voltou à versão de {formatarQuando(entrada.restauradoDe.criadoEm)} ({entrada.restauradoDe.usuarioNome})
+                        Voltou à {entrada.restauradoDe.versao ? `versão ${entrada.restauradoDe.versao}, ` : "versão "}
+                        de {formatarQuando(entrada.restauradoDe.criadoEm)} ({entrada.restauradoDe.usuarioNome})
                       </p>
+                    )}
+                    {entrada.tipo === "CRIACAO" && entrada.alteracoes.length === 0 && (
+                      <p className={styles.origem}>Gasto lançado. As versões seguintes mostram só o que mudou.</p>
                     )}
                     {entrada.alteracoes.length > 0 && (
                       <ul className={styles.alteracoes}>
@@ -178,22 +210,23 @@ export default function HistoricoGastosModal({ obraId, gasto, onClose, onRestaur
                         ))}
                       </ul>
                     )}
-                    {onRestaurar && !(indice === 0 && !filtrando) && (
+                    {onRestaurar && !atual && (
                       <button
                         type="button"
                         className={styles.restaurar}
-                        title="Voltar o gasto para como ele estava logo depois desta alteração"
-                        aria-label={`Restaurar versão de ${formatarQuando(entrada.criadoEm)}`}
+                        title="Voltar o gasto para como ele estava nesta versão. A volta vira uma nova versão; nada é apagado."
+                        aria-label={rotuloRestaurar}
                         disabled={restaurando !== null}
                         aria-busy={restaurando === entrada.id}
                         onClick={() => void restaurar(entrada)}
                       >
                         <RotateCcw size={13} aria-hidden="true" />
-                        {restaurando === entrada.id ? "Restaurando..." : "Restaurar esta versão"}
+                        {restaurando === entrada.id ? "Restaurando..." : entrada.versao ? `Voltar para a versão ${entrada.versao}` : "Restaurar esta versão"}
                       </button>
                     )}
                   </li>
-                ))}
+                  );
+                })}
               </ol>
             </article>
           ))}

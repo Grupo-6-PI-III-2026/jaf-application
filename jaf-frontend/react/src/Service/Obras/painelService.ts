@@ -1,4 +1,5 @@
 import api from "../Auth/Login/Api/Api";
+import type { PeriodoEdicaoGastos } from "../Gastos/historicoGastoService";
 
 /** Soma de um grupo; `chave` é o valor gravado (ex.: "PIX", "MATERIAL") ou null quando o gasto não tem a informação. */
 export interface FatiaPainel {
@@ -40,6 +41,30 @@ export interface PainelObra {
   orcamento: { valor: number; usado: number } | null;
   /** Total de cada mês com gasto, do mais antigo ao mais recente. */
   totaisPorMes: { mes: string; valor: number }[];
+  /** Edições nos gastos com data no período (ausente em servidores antigos). */
+  edicoes?: EdicoesPainel;
+}
+
+export interface EdicaoRecentePainel {
+  id: number;
+  gastoId: number;
+  gastoDescricao: string;
+  tipo: "EDICAO" | "RESTAURACAO";
+  usuarioNome: string;
+  /** LocalDateTime sem fuso. */
+  criadoEm: string;
+  /** Rótulos do que mudou ("Valor", "Data"...). */
+  campos: string[];
+  versao: number;
+}
+
+export interface EdicoesPainel {
+  gastosEditados: number;
+  quantidade: number;
+  /** Quanto as edições mudaram o total do período (positivo: aumentou). */
+  diferencaValor: number;
+  recentes: EdicaoRecentePainel[];
+  periodoEdicao: PeriodoEdicaoGastos;
 }
 
 /** "obra" pede a obra toda; sem período, o backend abre no mês atual (ou no último mês com gasto). */
