@@ -80,13 +80,25 @@ resource "aws_iam_role_policy" "backend_arquivos" {
   name  = "${var.project_name}-backend-arquivos"
   role  = aws_iam_role.backend[0].id
 
+  # Sem s3:ListBucket, o S3 responde 403 (AccessDenied) em vez de 404 para arquivo inexistente: chaves antigas
+  # no banco (ex.: fotos da V30 ou de um bucket anterior) apareciam como "erro de permissão" na conta pessoal.
+  # A LabRole do Learner Lab já tem essa permissão.
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-      Resource = "${var.arquivos_bucket_arn}/*"
-    }]
+    Statement = [
+      {
+        Sid      = "ObjetosDoBucket"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Resource = "${var.arquivos_bucket_arn}/*"
+      },
+      {
+        Sid      = "ListarBucket"
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = var.arquivos_bucket_arn
+      },
+    ]
   })
 }
 
