@@ -2,13 +2,10 @@ name: Build e Push Docker
 env:
   OWNER: grupo-6-pi-iii-2026
 
+# Não dispara sozinho em push: é chamado pelo CI (ci.yml), só depois que os
+# testes do backend e do frontend passarem em um push na main.
 on:
-  push:
-    branches:
-      - main
-      - US83---front-back-aws
-      - US103---Gerenciador-De-Recursos
-
+  workflow_call:
   workflow_dispatch:
 
 jobs:

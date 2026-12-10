@@ -43,3 +43,13 @@ jobs:
       - run: npm run lint
       - run: npx tsc -b
       - run: npx vitest run
+
+  # CD: só publica as imagens no GHCR se o CI passou e for push na main.
+  deploy:
+    needs: [backend, frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit
