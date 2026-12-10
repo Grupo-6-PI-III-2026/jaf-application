@@ -2,6 +2,7 @@ package com.jaf.application.repository;
 
 import com.jaf.application.enums.StatusReembolso;
 import com.jaf.application.model.Gasto;
+import com.jaf.application.model.GastoHistorico;
 import com.jaf.application.model.PagamentoReembolso;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.jpa.domain.Specification;
@@ -47,6 +48,18 @@ public final class GastoFiltro {
                     cb.like(normalizado(cb, funcionario.<String>get("nome")), padrao, '\\'));
         };
     }
+    /** Gastos com ao menos uma edição (ou restauração) registrada no histórico; a criação não conta. */
+    public static Specification<Gasto> editados() {
+        return (root, query, cb) -> {
+            var edicao = query.subquery(Long.class);
+            var entrada = edicao.from(GastoHistorico.class);
+            edicao.select(entrada.get("id")).where(
+                    cb.equal(entrada.get("gasto").get("id"), root.get("id")),
+                    cb.notEqual(entrada.get("tipo"), GastoHistorico.CRIACAO));
+            return cb.exists(edicao);
+        };
+    }
+
     public static Specification<Gasto> criar(Set<Long> obrasPermitidas, Long obraId, Long funcionarioId,
             String categoria, String metodo, StatusReembolso status,
             java.time.LocalDate from, java.time.LocalDate to) {

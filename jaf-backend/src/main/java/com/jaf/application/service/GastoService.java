@@ -45,6 +45,8 @@ public class GastoService {
     private final PagamentoReembolsoRepository pagamentos;
     private final NotaFiscalRepository notas;
     private final ArquivoService arquivos;
+    private final GastoHistoricoService historico;
+    private final PeriodoEdicaoGastoService periodoEdicao;
 
     @org.springframework.beans.factory.annotation.Value("${app.gasto.restringir-autor:false}")
     private boolean restringirAutor;
@@ -56,7 +58,9 @@ public class GastoService {
                         AcessoObraService acesso,
                         PagamentoReembolsoRepository pagamentos,
                         NotaFiscalRepository notas,
-                        ArquivoService arquivos) {
+                        ArquivoService arquivos,
+                        GastoHistoricoService historico,
+                        PeriodoEdicaoGastoService periodoEdicao) {
         this.gastoRepository = gastoRepository;
         this.funcionarioRepository = funcionarioRepository;
         this.obraRepository = obraRepository;
@@ -65,6 +69,8 @@ public class GastoService {
         this.pagamentos = pagamentos;
         this.notas = notas;
         this.arquivos = arquivos;
+        this.historico = historico;
+        this.periodoEdicao = periodoEdicao;
     }
 
     @Transactional
@@ -95,6 +101,7 @@ public class GastoService {
         gasto.setFuncionario(funcionario);
         gasto.setObra(obra);
         Gasto salvo = gastoRepository.save(gasto);
+        historico.registrarCriacao(salvo);
         AuditLog.registrar("GASTO_CRIADO", "Gasto", salvo.getId(), null, resumo(salvo));
         return salvo;
     }
@@ -180,10 +187,43 @@ public class GastoService {
 
     @Transactional
     public Gasto atualizar(Long id, GastoDto dto) {
+        return atualizar(id, dto, null);
+    }
+
+    /**
+     * Devolve o gasto à versão que ele tinha logo depois de uma entrada do histórico. Passa pelas mesmas regras de
+     * uma edição comum (acesso, alocação, pagamentos...) e fica registrada como nova entrada, sem apagar nada.
+     */
+    @Transactional
+    public Gasto restaurar(Long id, Long entradaId) {
+        Gasto existente = gastoRepository.buscarParaAtualizar(id)
+                .orElseThrow(() -> new NotFoundException("Gasto nao encontrado."));
+        acesso.exigirObra(existente.getObra().getId());
+        var alvo = historico.estadoApos(existente, entradaId);
+        if (alvo.equals(historico.fotografar(existente))) throw new Conflict("O gasto já está nesta versão.");
+        if (alvo.get("responsavelId").isBlank() || alvo.get("obraId").isBlank())
+            throw new Conflict("Esta versão não pode ser restaurada: o histórico não guardou o responsável ou a obra.");
+        GastoDto dto = new GastoDto();
+        dto.setDescricao(alvo.get("descricao"));
+        dto.setCategoria(alvo.get("categoria"));
+        dto.setMetodoPagamento(alvo.get("metodoPagamento"));
+        dto.setEtapa(alvo.get("etapa").isBlank() ? null : alvo.get("etapa"));
+        dto.setValor(new BigDecimal(alvo.get("valor")));
+        dto.setDtGasto(java.time.LocalDate.parse(alvo.get("dtGasto")));
+        dto.setFuncionarioId(Long.valueOf(alvo.get("responsavelId")));
+        dto.setObraId(Long.valueOf(alvo.get("obraId")));
+        return atualizar(id, dto, entradaId);
+    }
+
+    private Gasto atualizar(Long id, GastoDto dto, Long restauradoDe) {
         Gasto existente = gastoRepository.buscarParaAtualizar(id)
                 .orElseThrow(() -> new NotFoundException("Gasto nao encontrado."));
         acesso.exigirObra(existente.getObra().getId());
         acesso.exigirObra(dto.getObraId());
+        periodoEdicao.exigirEdicaoLiberada(existente.getObra());
+        if (!existente.getObra().getId().equals(dto.getObraId())) {
+            obraRepository.findById(dto.getObraId()).ifPresent(periodoEdicao::exigirEdicaoLiberada);
+        }
         if (dto.getVersao() != null && !dto.getVersao().equals(existente.getVersao())) {
             throw new StaleVersion();
         }
@@ -212,6 +252,7 @@ public class GastoService {
         }
 
         String antes = resumo(existente);
+        var fotoAntes = historico.fotografar(existente);
         existente.setDescricao(dto.getDescricao());
         existente.setCategoria(dto.getCategoria());
         boolean reembolsavel = ehReembolso(dto.getMetodoPagamento());
@@ -224,6 +265,7 @@ public class GastoService {
         existente.setFuncionario(funcionario);
         existente.setObra(obra);
         Gasto salvo = gastoRepository.save(existente);
+        historico.registrarEdicao(salvo, fotoAntes, restauradoDe);
         AuditLog.registrar("GASTO_ATUALIZADO", "Gasto", salvo.getId(), antes, resumo(salvo));
         return salvo;
     }
@@ -233,6 +275,7 @@ public class GastoService {
         Gasto gasto = gastoRepository.buscarParaAtualizar(id)
                 .orElseThrow(() -> new NotFoundException("Gasto nao encontrado."));
         acesso.exigirObra(gasto.getObra().getId());
+        periodoEdicao.exigirEdicaoLiberada(gasto.getObra());
         if (pagamentos.existsByGastoId(id))
             throw new Conflict("Gasto possui pagamentos; histórico não pode ser excluído.");
         String antes = resumo(gasto);
@@ -293,12 +336,13 @@ public class GastoService {
     public Page<Gasto> listarPaginadoFiltrado(Long obraId, Long funcionarioId, String categoria, String metodo,
             StatusReembolso status, java.time.LocalDate from, java.time.LocalDate to,
             int page, int size, String sortBy, String sortDir) {
-        return listarPaginadoFiltrado(obraId, funcionarioId, categoria, metodo, status, from, to, null,
+        return listarPaginadoFiltrado(obraId, funcionarioId, categoria, metodo, status, from, to, null, false,
                 page, size, sortBy, sortDir);
     }
 
+    /** {@code editados}: só gastos que já foram editados ou restaurados depois de lançados. */
     public Page<Gasto> listarPaginadoFiltrado(Long obraId, Long funcionarioId, String categoria, String metodo,
-            StatusReembolso status, java.time.LocalDate from, java.time.LocalDate to, String busca,
+            StatusReembolso status, java.time.LocalDate from, java.time.LocalDate to, String busca, boolean editados,
             int page, int size, String sortBy, String sortDir) {
         validarPeriodo(from, to);
         if (page < 0 || size < 1 || size > 200 || !Set.of("id", "dtGasto", "valor", "descricao", "categoria", "metodoPagamento", "etapa").contains(sortBy)
@@ -308,6 +352,7 @@ public class GastoService {
         if (busca != null && !busca.isBlank()) {
             especificacao = especificacao.and(GastoFiltro.busca(busca));
         }
+        if (editados) especificacao = especificacao.and(GastoFiltro.editados());
         // O desempate por id mantém a ordem estável entre páginas quando o campo de ordenação se repete.
         Sort ordem = Sort.by(Sort.Direction.fromString(sortDir), sortBy);
         if (!"id".equals(sortBy)) ordem = ordem.and(Sort.by(Sort.Direction.DESC, "id"));

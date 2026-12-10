@@ -7,6 +7,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Plus,
+  History,
+  CalendarClock,
   Pencil,
   Upload,
   X,
@@ -33,6 +35,9 @@ import ReembolsoModal from "../../Components/Financeiro/ReembolsoModal";
 import NotasFiscaisGasto from "../../Components/NotasFiscais/NotasFiscaisGasto";
 import ResumoReembolsos from "../../Components/Financeiro/ResumoReembolsos";
 import ExportarGastosModal from "../../Components/ExportarGastos/ExportarGastosModal";
+import HistoricoGastosModal from "../../Components/HistoricoGastos/HistoricoGastosModal";
+import { descreverPeriodo, formatarQuando } from "../../Components/HistoricoGastos/historicoUtils";
+import { historicoGastoService, type EntradaHistorico, type PeriodoEdicaoGastos } from "../../Service/Gastos/historicoGastoService";
 import { dataValida, erroApi } from "../../Utils/financeiro";
 import { tratarErroApi } from "../../Utils/erro";
 import { validarNotaFiscal } from "../../Utils/arquivo";
@@ -135,6 +140,8 @@ export default function DetalhamentoObras() {
   const [modalEdicaoAberto, setModalEdicaoAberto] = useState(false);
   const [modalDeleteAberto, setModalDeleteAberto] = useState(false);
   const [modalExportacaoAberto, setModalExportacaoAberto] = useState(false);
+  // undefined = fechado; null = histórico de todos os gastos da obra; gasto = histórico de um gasto.
+  const [historicoGasto, setHistoricoGasto] = useState<Gasto | null | undefined>(undefined);
   const [salvandoGasto, setSalvandoGasto] = useState(false);
   const envioGastoEmCurso = useRef(false);
   const ocrEmCurso = useRef<AbortController | null>(null);
@@ -149,6 +156,8 @@ export default function DetalhamentoObras() {
   const [filtroCategoria, setFiltroCategoria] = useState(filtroUrl.categoria ?? "");
   const [vindoDoPainel, setVindoDoPainel] = useState(() => temFiltroGastos(filtroUrl));
   const [filtroStatus, setFiltroStatus] = useState<StatusReembolso | "">("");
+  const [filtroEditados, setFiltroEditados] = useState(!!filtroUrl.editados);
+  const [periodoEdicao, setPeriodoEdicao] = useState<PeriodoEdicaoGastos | null>(null);
   const [carregandoGastos, setCarregandoGastos] = useState(false);
   const [erroGastos, setErroGastos] = useState("");
   const [buscaFinanceira, setBuscaFinanceira] = useState("");
@@ -207,6 +216,10 @@ export default function DetalhamentoObras() {
   const podeEditarGasto = can("EDITAR_GASTO");
   const podeDeletarGasto = can("DELETAR_GASTO");
   const podeVisualizarGastos = can("VISUALIZAR_GASTOS");
+  // Fora do período de edição, só o administrador altera ou exclui gastos (o servidor também barra).
+  const edicaoFechada = !!periodoEdicao && !periodoEdicao.aberto && !admin;
+  const podeAlterarGasto = podeEditarGasto && !edicaoFechada;
+  const podeExcluirGasto = podeDeletarGasto && !edicaoFechada;
   const podeVisualizarAlocacoes = can("VISUALIZAR_ALOCACOES");
   const podeRegistrarPresenca = can("VISUALIZAR_PRESENCAS");
   const podeGerarRelatorio = can("GERAR_RELATORIO");
@@ -266,6 +279,7 @@ export default function DetalhamentoObras() {
         setFiltroPessoa("");
         setFiltroStatus("");
         setFiltroCategoria("");
+        setFiltroEditados(false);
       }
       ultimaObraId.current = obraId;
     }
@@ -283,6 +297,16 @@ export default function DetalhamentoObras() {
       .catch(() => { if (ativo) setPessoasObra([]); });
     return () => { ativo = false; };
   }, [obraId, podeVisualizarGastos, revisaoFinanceira]);
+
+  // Período de edição dos gastos: some da tela quando não há limite configurado.
+  useEffect(() => {
+    if (!obraId || !podeVisualizarGastos) { setPeriodoEdicao(null); return; }
+    let ativo = true;
+    historicoGastoService.periodoEdicao(obraId)
+      .then((periodo) => { if (ativo) setPeriodoEdicao(periodo); })
+      .catch(() => { if (ativo) setPeriodoEdicao(null); });
+    return () => { ativo = false; };
+  }, [obraId, podeVisualizarGastos]);
 
   useEffect(() => () => ocrEmCurso.current?.abort(), []);
 
@@ -329,6 +353,7 @@ export default function DetalhamentoObras() {
       from: periodoDe ?? undefined,
       to: periodoAte ?? undefined,
       busca: buscaAplicada || undefined,
+      editados: filtroEditados || undefined,
     }, controle.signal)
       .then((pagina) => {
         setGastos(pagina.content);
@@ -347,7 +372,7 @@ export default function DetalhamentoObras() {
       .finally(() => { if (!controle.signal.aborted) setCarregandoGastos(false); });
     return () => controle.abort();
   }, [obraId, podeVisualizarGastos, paginaAtual, ordemFinanceira, filtroPessoa, filtroStatus, filtroMetodoPagamento,
-    filtroCategoria, periodoDe, periodoAte, buscaAplicada, revisaoFinanceira]);
+    filtroCategoria, periodoDe, periodoAte, buscaAplicada, filtroEditados, revisaoFinanceira]);
   useEffect(() => {
     carregarDados();
   }, [carregarDados, id]);
@@ -360,7 +385,7 @@ export default function DetalhamentoObras() {
 
   useEffect(() => {
     setPaginaAtual(1);
-  }, [buscaAplicada, ordemFinanceira, filtroMetodoPagamento, periodoFinanceiro, filtroPessoa, filtroStatus, filtroCategoria]);
+  }, [buscaAplicada, ordemFinanceira, filtroMetodoPagamento, periodoFinanceiro, filtroPessoa, filtroStatus, filtroCategoria, filtroEditados]);
 
   // Vindo do painel (#gastos): rola até a tabela. Os resumos acima dela terminam de carregar depois e a empurram
   // para baixo, então a tela acompanha a tabela por até 2 s, ou até a pessoa rolar por conta própria.
@@ -387,7 +412,7 @@ export default function DetalhamentoObras() {
   }, [carregando, hash]);
 
   function limparFiltrosGastos() {
-    setFiltroPessoa(""); setFiltroStatus(""); setFiltroMetodoPagamento("TODOS"); setFiltroCategoria("");
+    setFiltroPessoa(""); setFiltroStatus(""); setFiltroMetodoPagamento("TODOS"); setFiltroCategoria(""); setFiltroEditados(false);
     setPeriodoFinanceiro(periodoFiltroInicial()); setBuscaFinanceira(""); setVindoDoPainel(false);
     setSearchParams({}, { replace: true });
   }
@@ -672,15 +697,53 @@ export default function DetalhamentoObras() {
     finally { setExcluindoGastoId(null); }
   }
 
+  async function restaurarVersaoGasto(entrada: EntradaHistorico): Promise<boolean> {
+    if (!podeAlterarGasto) return false;
+    const versao = entrada.versao ? `versão ${entrada.versao} (${formatarQuando(entrada.criadoEm)})` : `versão de ${formatarQuando(entrada.criadoEm)}`;
+    const mensagem = `Voltar o gasto “${entrada.gastoDescricao}” para a ${versao}? Os dados atuais serão substituídos; a volta vira uma nova versão no histórico e nada é apagado.`;
+    if (!await confirm(mensagem)) return false;
+    try {
+      await historicoGastoService.restaurar(entrada.gastoId, entrada.id);
+      setRevisaoFinanceira((r) => r + 1);
+      toast.success("Gasto restaurado");
+      return true;
+    } catch (e) {
+      toast.error(erroApi(e, "Não foi possível restaurar o gasto"));
+      return false;
+    }
+  }
+
+  /** Selo nos gastos já editados: mostra a versão e abre o histórico do gasto. */
+  function renderizarSeloEdicao(gasto: Gasto) {
+    const edicoes = gasto.edicoes;
+    if (!edicoes?.quantidade) return null;
+    const vezes = edicoes.quantidade === 1 ? "1 vez" : `${edicoes.quantidade} vezes`;
+    const ultima = `Última edição por ${edicoes.ultimaPor} em ${formatarQuando(edicoes.ultimaEm)}`;
+    return (
+      <button
+        type="button"
+        className={styles.seloEditado}
+        title={`Versão ${edicoes.versaoAtual}. ${ultima}. Clique para ver o histórico.`}
+        aria-label={`Editado ${vezes}, versão ${edicoes.versaoAtual}. ${ultima}. Ver histórico do gasto`}
+        onClick={() => setHistoricoGasto(gasto)}
+      >
+        <History size={12} aria-hidden="true" />
+        Editado{edicoes.quantidade > 1 ? ` ${edicoes.quantidade}×` : ""}
+      </button>
+    );
+  }
+
   function renderizarAcoesGasto(gasto: Gasto) {
-    if (!podeEditarGasto && !podeDeletarGasto) return null;
     return <div className={styles.acoesGasto}>
-      {podeEditarGasto && (
+      <button className={styles.botaoIcone} type="button" aria-label="Histórico de edições do gasto" title="Histórico de edições" onClick={() => setHistoricoGasto(gasto)}>
+        <History size={15} aria-hidden="true" />
+      </button>
+      {podeAlterarGasto && (
         <button className={styles.botaoIcone} type="button" aria-label="Editar gasto" title="Editar gasto" onClick={() => editarGasto(gasto)}>
           <Pencil size={15} aria-hidden="true" />
         </button>
       )}
-      {podeDeletarGasto && (
+      {podeExcluirGasto && (
         <button
           className={`${styles.botaoIcone} ${styles.botaoIconePerigo}`}
           type="button"
@@ -1135,6 +1198,9 @@ export default function DetalhamentoObras() {
                 Ver estatísticas
               </button>
             )}
+            <button type="button" className={styles.botaoSecundario} onClick={() => setHistoricoGasto(null)}>
+              Histórico de edições
+            </button>
             {podeGerarRelatorio && (
               <button type="button" className={styles.botaoSecundario} onClick={() => setModalExportacaoAberto(true)}>
                 Exportar
@@ -1202,12 +1268,19 @@ export default function DetalhamentoObras() {
                 <option value="PENDENTE">Pendente</option><option value="PARCIAL">Parcial</option><option value="PAGO">Pago</option>
               </select>
             </label>
+            <label className={styles.campoFiltro}>
+              <span className={styles.rotuloFiltro}>Edições</span>
+              <select className={styles.inputFiltro} aria-label="Edições" value={filtroEditados ? "editados" : ""} onChange={(e) => setFiltroEditados(e.target.value === "editados")}>
+                <option value="">Todos os gastos</option>
+                <option value="editados">Só os editados</option>
+              </select>
+            </label>
             <div className={`${styles.campoFiltro} ${styles.campoPeriodo}`}>
               <span className={styles.rotuloFiltro} aria-hidden="true">Período</span>
               <PeriodoFiltro value={periodoFinanceiro} onChange={setPeriodoFinanceiro} segmentado />
             </div>
           </div>
-          {(vindoDoPainel || filtroCategoria) && (
+          {(vindoDoPainel || filtroCategoria || filtroEditados) && (
             <div className={styles.avisoFiltros}>
               {vindoDoPainel && <span>Mostrando os gastos escolhidos no painel da obra.</span>}
               {filtroCategoria && (
@@ -1218,8 +1291,34 @@ export default function DetalhamentoObras() {
                   </button>
                 </span>
               )}
+              {filtroEditados && (
+                <span className={styles.chipFiltro}>
+                  Só gastos editados
+                  <button type="button" aria-label="Remover filtro de gastos editados" onClick={() => setFiltroEditados(false)}>
+                    <X size={14} />
+                  </button>
+                </span>
+              )}
               <button type="button" className={styles.limparFiltros} onClick={limparFiltrosGastos}>Limpar filtros</button>
             </div>
+          )}
+          {periodoEdicao?.definido && (
+            <p role="note" className={`${styles.avisoPeriodo} ${periodoEdicao.aberto ? "" : styles.avisoPeriodoFechado}`}>
+              <CalendarClock size={16} aria-hidden="true" />
+              <span>
+                {periodoEdicao.aberto
+                  ? `Edição de gastos liberada ${descreverPeriodo(periodoEdicao)}.`
+                  : `Edição de gastos fechada (período: ${descreverPeriodo(periodoEdicao)}).`}
+                {!periodoEdicao.aberto && (admin
+                  ? " Como administrador, você ainda pode alterar."
+                  : " Só o administrador pode alterar ou excluir gastos desta obra; lançar gastos novos continua liberado.")}
+              </span>
+              {admin && (
+                <button type="button" className={styles.limparFiltros} onClick={() => navegar(`/obras/detalhamento/${obra.id}/financeiro#edicoes`)}>
+                  Alterar período
+                </button>
+              )}
+            </p>
           )}
         </div>
 
@@ -1234,7 +1333,10 @@ export default function DetalhamentoObras() {
                 gastosExibidos.map((gasto) => (
                   <li key={gasto.id} className={styles.itemCard}>
                     <div className={styles.itemCardTopo}>
-                      <span className={styles.descricao}>{gasto.descricao}</span>
+                      <span className={styles.descricao}>
+                        {gasto.descricao}
+                        {renderizarSeloEdicao(gasto)}
+                      </span>
                       <span className={styles.celulaValor}>
                         {formatarMoeda(gasto.valor)}
                       </span>
@@ -1322,6 +1424,7 @@ export default function DetalhamentoObras() {
                     <td>{renderizarReembolso(gasto)}</td>
                     <td>
                       <span className={styles.descricao}>{gasto.descricao}</span>
+                      {renderizarSeloEdicao(gasto)}
                     </td>
                     <td>{gasto.etapa || "-"}</td>
                     <td>{gasto.categoria || "-"}</td>
@@ -1382,6 +1485,14 @@ export default function DetalhamentoObras() {
         </div>}
       </div>
       </>}
+      {historicoGasto !== undefined && obra && podeVisualizarGastos && (
+        <HistoricoGastosModal
+          obraId={obra.id}
+          gasto={historicoGasto ? { id: historicoGasto.id, descricao: historicoGasto.descricao } : null}
+          onClose={() => setHistoricoGasto(undefined)}
+          onRestaurar={podeAlterarGasto ? restaurarVersaoGasto : undefined}
+        />
+      )}
       {modalExportacaoAberto && obra && (
         <ExportarGastosModal
           obraId={obra.id}

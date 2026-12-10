@@ -27,6 +27,8 @@ class GastoServiceTest {
     @Mock AcessoObraService acesso;
     @Mock NotaFiscalRepository notas;
     @Mock com.jaf.application.armazenamento.ArquivoService arquivos;
+    @Mock GastoHistoricoService historico;
+    @Mock PeriodoEdicaoGastoService periodoEdicao;
     @InjectMocks GastoService service;
     Gasto gasto; GastoDto dto;
 
