@@ -170,9 +170,27 @@ com criptografia, bloqueio de acesso público e acesso somente por HTTPS. O back
 pré-assinadas que expiram em 15 minutos.
 
 - **Student:** a `LabRole` já tem acesso ao S3. Os arquivos somem quando o laboratório é encerrado.
-- **Pessoal:** o backend usa uma role própria que só lê, grava e apaga objetos desse bucket.
+- **Pessoal:** o backend usa uma role própria que lê, grava e apaga objetos desse bucket e pode listá-lo
+  (`s3:ListBucket`). A listagem não expõe nada ao navegador: serve para o S3 responder 404 a um arquivo que
+  não existe, em vez de 403 (`AccessDenied`), que parecia falta de permissão.
 - **Destroy:** com `arquivos_force_destroy = false`, o `destroy` falha se o bucket tiver arquivos.
   Esvazie o bucket antes ou use `true` (padrão do perfil Student).
+
+### "Access Denied" do S3 com a conta tendo permissão
+
+As permissões que valem são as da **role da instância do backend**, não as do usuário que roda o Terraform.
+A causa mais comum é o arquivo **não existir** no bucket: sem `s3:ListBucket`, o S3 responde 403 em vez de 404.
+Isso acontece com chaves antigas no banco:
+
+- fotos de perfil convertidas do disco antigo (`fotos/...`): rode uma vez
+  `deploy/limpar-fotos-antigas-s3.sql` no RDS (só na AWS); a pessoa volta ao avatar padrão e pode enviar de novo;
+- arquivos de um bucket anterior: o bucket usa `bucket_prefix`, então recriá-lo gera outro nome e os
+  arquivos antigos não vêm junto (copie com `aws s3 sync s3://<bucket-antigo> s3://<bucket-novo>`).
+
+Para conferir: `aws s3 ls s3://$(terraform output -raw arquivos_bucket_name)/fotos/` e o log do backend
+(`docker logs jaf-backend`), que mostra o código do erro do S3 (`AccessDenied`, `NoSuchKey`...).
+Depois do `terraform apply`, a nova permissão vale na hora para as instâncias que já estão rodando
+(a role é a mesma; só a policy muda).
 
 Localmente (Docker Compose ou `mvnw spring-boot:run`) o backend grava em `uploads/` e serve os
 arquivos por `/api/arquivos` com URL assinada; não precisa de AWS.
