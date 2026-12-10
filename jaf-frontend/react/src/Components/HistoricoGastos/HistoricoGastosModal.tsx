@@ -114,7 +114,7 @@ export default function HistoricoGastosModal({ obraId, gasto, onClose, onRestaur
           <div>
             <h2 id="titulo-historico-gastos">Histórico de edições</h2>
             <p>
-              {gasto ? `Gasto: ${gasto.descricao}` : "Todas as alterações feitas nos gastos desta obra."}
+              {gasto ? `Gasto: ${gasto.descricao}.` : "Todas as alterações feitas nos gastos desta obra."}
               {" "}Cada edição gera uma nova versão; nada é apagado.
             </p>
           </div>
